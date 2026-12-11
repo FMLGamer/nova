@@ -1,4 +1,5 @@
 import { db } from '../db/index.js';
+import { inBackground } from './background.js';
 
 interface Entry {
   value: unknown;
@@ -13,7 +14,7 @@ const pending = new Map<string, Promise<unknown>>();
  * served while a fresh copy is fetched (if that takes longer than STALE_WAIT_MS), so the first
  * minutes after a start never wait on, or run into, an upstream rate limit.
  */
-const PERSISTED = ['anilist:', 'anizip:', 'tmdb:', 'cinemeta:', 'read:ani', 'read:ol', 'arm:', 'kitsu:', 'lists:', 'jikan:'];
+const PERSISTED = ['anilist:', 'anizip:', 'tmdb:', 'cinemeta:', 'read:ani', 'read:ol', 'arm:', 'kitsu:', 'lists:', 'jikan:', 'tvmaze:'];
 const STALE_FOR_MS = 7 * 24 * 3600_000;
 const STALE_WAIT_MS = 2_500;
 
@@ -52,9 +53,11 @@ export async function cached<T>(key: string, ttlMs: number, fn: () => Promise<T>
   }
   if (hit && hit.expires > now) return hit.value as T;
 
+  const stale = keep && hit && hit.expires + STALE_FOR_MS > now ? hit : null;
   let p = pending.get(key) as Promise<T> | undefined;
   if (!p) {
-    p = fn()
+    // With a copy to show meanwhile, refreshing it can wait for whatever someone is waiting on.
+    p = (stale ? inBackground(fn) : fn())
       .then((value) => {
         const e = { value, expires: Date.now() + ttlMs };
         store.set(key, e);
@@ -64,7 +67,6 @@ export async function cached<T>(key: string, ttlMs: number, fn: () => Promise<T>
       .finally(() => pending.delete(key));
     pending.set(key, p);
   }
-  const stale = keep && hit && hit.expires + STALE_FOR_MS > now ? hit : null;
   if (!stale) return p;
   // Fresh if it comes quickly; otherwise what we had, while the refresh carries on.
   const fallback = stale.value as T;

@@ -140,7 +140,7 @@ export function resolveSource(kind: string, a: string, b?: string): MediaSource 
 /** ffmpeg input args for a source: direct file/URL when possible, else stdin. */
 export function ffInput(src: MediaSource): { args: string[]; stdin: Readable | null } {
   if (src.diskPath) return { args: ['-i', src.diskPath], stdin: null };
-  if (src.url) {
+  if (src.url && !config.ffmpegNoTls) {
     const h = src.headers ? ['-headers', Object.entries(src.headers).map(([k, v]) => `${k}: ${v}\r\n`).join('')] : [];
     return { args: [...h, '-i', src.url], stdin: null };
   }
@@ -160,11 +160,16 @@ export interface MediaTrack {
 }
 
 export interface MediaTracks {
-  container?: 'matroska' | null;
-  video: { codec: string; width: number | null; height: number | null; hdr: boolean } | null;
+  /** matroska, mp4, avi, ... */
+  container?: string | null;
+  video: { codec: string; width: number | null; height: number | null; hdr: boolean; fps?: number | null; bitDepth?: number | null; hdrFormat?: string | null; profile?: string | null } | null;
   audio: MediaTrack[];
   subtitles: MediaTrack[];
+  /** Subtitle tracks Nova can't show (pictures: PGS, VobSub), for the file info. */
+  otherSubtitles?: { codec: string; language: string | null; title: string | null }[];
   duration: number | null;
+  /** Overall bits per second, when the file says. */
+  bitrate?: number | null;
   chapters?: { start: number; end: number | null; title: string }[];
   /** Embedded font attachments (by attachment index) for styled subtitles. */
   fonts?: number[];
@@ -181,6 +186,7 @@ function tracksFromMkv(info: MkvInfo): MediaTracks {
   let s = 0;
   const audio: MediaTrack[] = [];
   const subtitles: MediaTrack[] = [];
+  const otherSubtitles: NonNullable<MediaTracks['otherSubtitles']> = [];
   for (const t of info.tracks) {
     if (t.type === 'audio') {
       audio.push({ index: a++, codec: t.codec, language: t.language, title: t.name, channels: t.channels, default: t.default });
@@ -188,14 +194,26 @@ function tracksFromMkv(info: MkvInfo): MediaTracks {
       const ord = s++;
       if (TEXT_SUBTITLE_CODECS.has(t.codec) && !t.encrypted) {
         subtitles.push({ index: ord, number: t.number, codec: t.codec, language: t.language, title: t.name, default: t.default, forced: t.forced });
-      }
+      } else otherSubtitles.push({ codec: t.codec, language: t.language, title: t.name });
     }
   }
   return {
     container: 'matroska',
-    video: video ? { codec: video.codec, width: video.width, height: video.height, hdr: video.hdr } : null,
+    video: video
+      ? {
+          codec: video.codec,
+          width: video.width,
+          height: video.height,
+          hdr: video.hdr,
+          fps: video.defaultDurationNs ? Math.round(1e11 / video.defaultDurationNs) / 100 : null,
+          bitDepth: video.bitDepth,
+          hdrFormat: video.dolbyVision ? 'Dolby Vision' : video.hdrFormat,
+          profile: video.profile,
+        }
+      : null,
     audio,
     subtitles,
+    otherSubtitles,
     duration: info.duration,
     chapters: info.chapters,
     fonts: info.attachments.filter(isFont).map((f) => f.index),
@@ -225,7 +243,7 @@ function ffprobeTracks(src: MediaSource): Promise<MediaTracks | null> {
       '-v', 'error',
       '-print_format', 'json',
       '-show_entries',
-      'stream=index,codec_type,codec_name,width,height,channels,color_transfer:stream_tags=language,title:stream_disposition=default:format=duration',
+      'stream=index,codec_type,codec_name,profile,width,height,pix_fmt,avg_frame_rate,channels,color_transfer:stream_tags=language,title:stream_disposition=default:format=duration,format_name,bit_rate',
       // A Matroska/MP4 header carries the track table up front, so a small
       // probe window is enough and keeps this fast on a slow torrent stream.
       '-analyzeduration', '4M',
@@ -263,27 +281,37 @@ function ffprobeTracks(src: MediaSource): Promise<MediaTracks | null> {
           streams?: {
             codec_type?: string;
             codec_name?: string;
+            profile?: string;
             width?: number;
             height?: number;
+            pix_fmt?: string;
+            avg_frame_rate?: string;
             channels?: number;
             color_transfer?: string;
             tags?: { language?: string; title?: string };
             disposition?: { default?: number };
           }[];
-          format?: { duration?: string };
+          format?: { duration?: string; format_name?: string; bit_rate?: string };
         };
         const audio: MediaTrack[] = [];
         const subtitles: MediaTrack[] = [];
+        const otherSubtitles: NonNullable<MediaTracks['otherSubtitles']> = [];
         let video: MediaTracks['video'] = null;
         let audioOrd = 0;
         let subOrd = 0;
         for (const s of json.streams ?? []) {
           if (s.codec_type === 'video' && !video && s.codec_name !== 'mjpeg' && s.codec_name !== 'png') {
+            const [num, den] = (s.avg_frame_rate ?? '').split('/').map(Number);
+            const transfer = s.color_transfer ?? '';
             video = {
               codec: s.codec_name ?? '',
               width: s.width ?? null,
               height: s.height ?? null,
-              hdr: /smpte2084|arib-std-b67/.test(s.color_transfer ?? ''),
+              hdr: /smpte2084|arib-std-b67/.test(transfer),
+              fps: num && den ? Math.round((num / den) * 100) / 100 : null,
+              bitDepth: Number(/p(\d+)(?:le|be)$/.exec(s.pix_fmt ?? '')?.[1]) || (s.pix_fmt ? 8 : null),
+              hdrFormat: transfer === 'smpte2084' ? 'HDR10' : transfer === 'arib-std-b67' ? 'HLG' : null,
+              profile: s.profile && s.profile !== 'unknown' ? s.profile : null,
             };
           } else if (s.codec_type === 'audio') {
             audio.push({
@@ -304,11 +332,21 @@ function ffprobeTracks(src: MediaSource): Promise<MediaTracks | null> {
                 title: s.tags?.title ?? null,
                 default: s.disposition?.default === 1,
               });
-            }
+            } else otherSubtitles.push({ codec: s.codec_name ?? '', language: s.tags?.language ?? null, title: s.tags?.title ?? null });
           }
         }
         const duration = Number(json.format?.duration);
-        finish({ video, audio, subtitles, duration: Number.isFinite(duration) && duration > 0 ? duration : null });
+        const bitrate = Number(json.format?.bit_rate);
+        const container = json.format?.format_name?.split(',')[0] ?? null;
+        finish({
+          container: container === 'mov' ? 'mp4' : container,
+          video,
+          audio,
+          subtitles,
+          otherSubtitles,
+          duration: Number.isFinite(duration) && duration > 0 ? duration : null,
+          bitrate: Number.isFinite(bitrate) && bitrate > 0 ? bitrate : null,
+        });
       } catch {
         finish(null);
       }

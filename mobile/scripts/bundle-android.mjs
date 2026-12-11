@@ -5,7 +5,8 @@
  *   app/src/main/assets/nova-server.zip    the server (its JavaScript and pure-JavaScript packages) and the web app
  *   app/src/main/assets/nova-server.json   { version } so the app unpacks a new copy after an update
  *   app/src/main/assets/nova-cacert.pem    root certificates for HTTPS
- *   app/src/main/jniLibs/<abi>/            Node.js for Android (Termux's build) as libnovanode.so, and its libraries
+ *   app/src/main/jniLibs/<abi>/            Node.js for Android (Termux's build) as libnovanode.so, and its libraries;
+ *                                          FFmpeg as libnovaffmpeg.so/libnovaffprobe.so (build-ffmpeg-android.sh)
  *
  * Android only lets an app run programs and load libraries from its native library folder, and only installs
  * files named lib*.so there. Libraries named like libssl.so.3 are renamed (libssl3.so), and every reference to
@@ -199,6 +200,15 @@ async function bundleNode(abi) {
     rename(dest, names);
   }
   for (const f of fs.readdirSync(out)) fs.chmodSync(path.join(out, f), 0o755);
+  // FFmpeg for the phone (build-ffmpeg-android.sh), when built: NOVA_FFMPEG_DIR/<abi>/libnovaff{mpeg,probe}.so.
+  const ffDir = process.env.NOVA_FFMPEG_DIR ? path.resolve(process.env.NOVA_FFMPEG_DIR, abi) : null;
+  if (ffDir && fs.existsSync(path.join(ffDir, 'libnovaffmpeg.so'))) {
+    for (const f of ['libnovaffmpeg.so', 'libnovaffprobe.so']) {
+      fs.copyFileSync(path.join(ffDir, f), path.join(out, f));
+      fs.chmodSync(path.join(out, f), 0o755);
+    }
+    console.log(`[android] ${abi}: FFmpeg ${mb(fs.statSync(path.join(out, 'libnovaffmpeg.so')).size + fs.statSync(path.join(out, 'libnovaffprobe.so')).size)}`);
+  } else console.warn(`[android] ${abi}: no FFmpeg (set NOVA_FFMPEG_DIR): Dolby/DTS audio won't be converted on the phone`);
   const size = fs.readdirSync(out).reduce((n, f) => n + fs.statSync(path.join(out, f)).size, 0);
   console.log(`[android] ${abi}: Node.js ${versions['nodejs-lts']} + ${names.length} libraries (${names.map(([, to]) => to).join(', ')}): ${mb(size)}`);
 

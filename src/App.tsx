@@ -24,6 +24,7 @@ const Music = lazy(() => import('./pages/Music'));
 const Settings = lazy(() => import('./pages/Settings'));
 const Admin = lazy(() => import('./pages/Admin'));
 const RoomJoin = lazy(() => import('./pages/RoomJoin'));
+const Together = lazy(() => import('./pages/Together'));
 const ShareGuest = lazy(() => import('./pages/ShareGuest'));
 const PluginPage = lazy(() => import('./pages/PluginPage'));
 
@@ -82,6 +83,7 @@ export function App() {
           <Route element={<Bare />}>
             <Route path="/watch/:type/:id" element={<Watch />} />
             <Route path="/room/:code" element={<RoomJoin />} />
+            <Route path="/together/:code?" element={<Together />} />
             <Route path="/reader" element={<Reader />} />
           </Route>
           <Route element={<Shell />}>

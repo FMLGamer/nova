@@ -242,6 +242,12 @@ select option:checked {
     app-region: no-drag;
   }
 }
+/* For overlays: the desktop app finds drag areas regardless of what is on top, so a full-screen layer over the
+   player (whose top bar moves the window) has to say it isn't one, or the top of it can't be clicked. */
+@utility app-no-drag {
+  -webkit-app-region: no-drag;
+  app-region: no-drag;
+}
 @utility wco-pad {
   padding-left: calc(env(titlebar-area-x, 0px) + var(--wco-px, 0px));
   padding-right: calc(100vw - env(titlebar-area-x, 0px) - env(titlebar-area-width, 100vw) + var(--wco-px, 0px));

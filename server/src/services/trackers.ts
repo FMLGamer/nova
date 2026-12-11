@@ -87,7 +87,7 @@ async function request<T>(url: string, init: RequestInit, what: string): Promise
 // ---------------------------------------------------------------- AniList
 
 async function anilistGql<T>(query: string, variables: Record<string, unknown>, token?: string): Promise<T> {
-  return anilistQuery<T>(query, variables, { token });
+  return anilistQuery<T>(query, variables, { token, label: 'Tracking' });
 }
 
 /** AniList hands out year-long tokens (no refresh); the expiry is inside the JWT. */
@@ -252,12 +252,35 @@ async function malSave(token: string, malId: number, patch: TrackPatch, kind: Ki
 
 // ---------------------------------------------------------------- entries
 
-async function ids(mediaId: string): Promise<{ kind: Kind; anilist: number; mal: number | null }> {
+async function ids(mediaId: string): Promise<{ kind: Kind; anilist: number; mal: number | null; total: number | null }> {
   const m = /^(anime|manga):(\d+)$/.exec(mediaId);
   if (!m) throw new HttpError(400, 'Only anime and manga can be tracked');
   const kind = m[1] as Kind;
   const detail = kind === 'anime' ? await detailFor(mediaId).catch(() => null) : await readDetail('manga', m[2]!).catch(() => null);
-  return { kind, anilist: Number(m[2]), mal: detail?.malId ?? null };
+  return { kind, anilist: Number(m[2]), mal: detail?.malId ?? null, total: detail && 'totalEpisodes' in detail ? (detail.totalEpisodes ?? null) : null };
+}
+
+/**
+ * A title's entry, read from the profile's whole AniList list (one request, kept for a couple of minutes) rather
+ * than asked per title: opening title pages no longer costs AniList requests of its own.
+ */
+async function anilistListed(profileId: string, a: AccountRow, id: { kind: Kind; anilist: number; total: number | null }): Promise<TrackEntry & { episodes: number | null }> {
+  try {
+    const list = await anilistListCached(profileId, a, id.kind);
+    const e = list.find((s) => s.mediaId === `${id.kind}:${id.anilist}`);
+    const url = `https://anilist.co/${id.kind}/${id.anilist}`;
+    if (!e) return { status: null, progress: 0, score: null, url, episodes: id.total };
+    return { status: e.status, progress: e.progress, score: e.score, url, episodes: e.episodes ?? id.total };
+  } catch {
+    return anilistEntry(unseal(a.token), id.anilist, id.kind);
+  }
+}
+
+const anilistListCached = (profileId: string, a: AccountRow, kind: Kind) => cached(`lists:anilist:${profileId}:${kind}`, 2 * 60_000, () => anilistLists(a, kind));
+
+function forgetLists(profileId: string, kind: Kind): void {
+  forget(`lists:${profileId}:${kind}`);
+  forget(`lists:anilist:${profileId}:${kind}`);
 }
 
 export async function getEntries(profileId: string, mediaId: string): Promise<{ anilist?: TrackEntry | null; mal?: TrackEntry | null; episodes: number | null }> {
@@ -267,7 +290,7 @@ export async function getEntries(profileId: string, mediaId: string): Promise<{ 
   const mal = account(profileId, 'mal');
   await Promise.all([
     ani &&
-      anilistEntry(unseal(ani.token), id.anilist, id.kind).then(({ episodes, ...e }) => {
+      anilistListed(profileId, ani, id).then(({ episodes, ...e }) => {
         out.anilist = e;
         out.episodes ??= episodes;
       }),
@@ -290,7 +313,7 @@ export async function setEntries(profileId: string, mediaId: string, patch: Trac
   const mal = account(profileId, 'mal');
   if (!ani && !mal) throw new HttpError(409, 'Connect AniList or MyAnimeList in Settings → Tracking first');
   await Promise.all([ani && anilistSave(unseal(ani.token), id.anilist, patch), mal && id.mal && malAccessToken(mal).then((t) => malSave(t, id.mal!, patch, id.kind))]);
-  forget(`lists:${profileId}:${id.kind}`);
+  forgetLists(profileId, id.kind);
 }
 
 const pushed = new Map<string, number>();
@@ -323,7 +346,7 @@ async function updateBoth(profileId: string, mediaId: string, step: (e: TrackEnt
   }
   const results = await Promise.allSettled(jobs);
   for (const r of results) if (r.status === 'rejected') console.error('[trackers] update failed:', r.reason instanceof Error ? r.reason.message : r.reason);
-  forget(`lists:${profileId}:${id.kind}`);
+  forgetLists(profileId, id.kind);
 }
 
 /** Starting a show you haven't listed (or only planned) puts it on "Watching". */
@@ -449,10 +472,10 @@ export function trackedLists(profileId: string, kind: Kind = 'anime'): Promise<T
   return cached(`lists:${profileId}:${kind}`, 2 * 60_000, async () => {
     const ani = account(profileId, 'anilist');
     const mal = account(profileId, 'mal');
-    const [a, m] = await Promise.allSettled([ani ? anilistLists(ani, kind) : Promise.resolve([]), mal ? malLists(mal, kind) : Promise.resolve([])]);
+    const [a, m] = await Promise.allSettled([ani ? anilistListCached(profileId, ani, kind) : Promise.resolve([]), mal ? malLists(mal, kind) : Promise.resolve([])]);
     if (a.status === 'rejected' && m.status === 'rejected') throw a.reason;
     const byId = new Map<string, TrackedShow>();
-    for (const s of a.status === 'fulfilled' ? a.value : []) byId.set(s.mediaId, s);
+    for (const s of a.status === 'fulfilled' ? a.value : []) byId.set(s.mediaId, { ...s, sites: [...s.sites] });
     for (const s of m.status === 'fulfilled' ? m.value : []) {
       const have = byId.get(s.mediaId);
       if (have) have.sites.push('mal');

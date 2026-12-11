@@ -50,7 +50,7 @@ export function Home() {
       title="Home"
       hero={(size) => (featured ? <Hero item={featured} size={size} eyebrow={`${greeting()}, ${profile?.name ?? ''}`} /> : isLoading ? <HeroSkeleton size={size} /> : null)}
       sections={{
-        continue: <ContinueRail />,
+        continue: <ContinueRail page="home" />,
         upnext: <UpNextRail />,
         collections: <CollectionRails />,
         live: <LiveRail />,

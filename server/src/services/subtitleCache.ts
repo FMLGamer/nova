@@ -110,9 +110,9 @@ export function extractSubtitle(sourceKey: string, track: number, input: Subtitl
   };
   active.set(key, state);
 
-  const direct = input.path ?? input.url ?? null;
+  const direct = input.path ?? (config.ffmpegNoTls ? null : input.url) ?? null;
   const headerArgs =
-    !input.path && input.url && input.headers
+    !input.path && direct && input.headers
       ? ['-headers', Object.entries(input.headers).map(([k, v]) => `${k}: ${v}\r\n`).join('')]
       : [];
   const ff = spawn(config.ffmpegPath, [

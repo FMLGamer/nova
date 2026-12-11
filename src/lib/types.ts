@@ -121,6 +121,18 @@ export interface Session {
   server?: { serverDownloads: boolean };
 }
 
+/** What used AniList's rate limit (Server → Advanced). */
+export interface AnilistUsage {
+  limit: number | null;
+  remaining: number | null;
+  waitSec: number;
+  lastMinute: number;
+  lastHour: number;
+  lastDay: number;
+  limitedLastDay: number;
+  sources: { label: string; hour: number; day: number; limited: number }[];
+}
+
 export interface SubtitleStyle {
   fontSize: number;
   color: string;
@@ -324,6 +336,8 @@ export interface UpNext {
   still: string | null;
   runtime: number | null;
   itemKey: string;
+  /** Last watched (or list change), "YYYY-MM-DD HH:MM:SS" UTC like Progress.updatedAt. */
+  updatedAt?: string;
 }
 
 export interface Notification {
@@ -521,11 +535,15 @@ export interface MediaChapter {
 }
 
 export interface MediaTracks {
-  container?: 'matroska' | null;
-  video: { codec: string; width: number | null; height: number | null; hdr: boolean } | null;
+  /** matroska, mp4, avi, ... */
+  container?: string | null;
+  video: { codec: string; width: number | null; height: number | null; hdr: boolean; fps?: number | null; bitDepth?: number | null; hdrFormat?: string | null; profile?: string | null } | null;
   audio: MediaTrack[];
   subtitles: MediaTrack[];
+  /** Picture subtitles (PGS, VobSub) Nova can't show, for the file info. */
+  otherSubtitles?: { codec: string; language: string | null; title: string | null }[];
   duration: number | null;
+  bitrate?: number | null;
   chapters?: MediaChapter[];
   fonts?: number[];
 }

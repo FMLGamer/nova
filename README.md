@@ -5,7 +5,7 @@ A self-hosted home for everything you watch, read and listen to. Nova does these
 - Streams movies, shows and anime from torrents, debrid services or files on your own disk.
 - Reads comics, manga, EPUB and PDF.
 - Plays live TV.
-- Lets friends watch together in synced rooms.
+- Lets friends watch together in synced rooms, on one server or between their own Nova apps.
 
 Nova ships no content sources of its own. Everything that finds or fetches media is a **plugin**:
 
@@ -61,10 +61,12 @@ or newer on an ARM phone, tablet or TV box; allow installing from your browser o
   is always as new as your server.
 - **Run Nova on this phone**: like the desktop app, the server runs on the phone itself (one owner, no sign-in) and
   streams torrents there. Your history, lists and downloads stay on the phone; media you keep goes to the app's Movies
-  folder. It runs while the app is open. The phone has no ffmpeg (yet), so files the phone can't play as they are
-  (for example AC3/DTS audio) don't play, embedded subtitles aren't read, and casting isn't available.
+  folder. It keeps running in the background (shown as a notification) until you close Nova from your recent apps. A
+  small FFmpeg in the app converts audio the phone can't play (Dolby Digital, DTS, TrueHD); a picture the phone can't
+  decode (some 10-bit or H.265 files on older phones) opens in another player app on the phone instead.
 
-**Settings → About Nova → Switch server** goes back to this choice.
+Nova remembers the choice and goes straight to it on the next start. **Settings → About Nova → Switch server** goes
+back to it.
 
 ### Docker
 
@@ -140,7 +142,9 @@ Back up `/data`. Everything else can be rebuilt.
   - Keyboard shortcuts you can change (Settings → Playback).
   - Audio formats browsers can't play (E-AC-3, DTS, TrueHD) are converted on the fly.
   - Hardware transcoding.
-  - External players (VLC, mpv, IINA).
+  - External players (VLC, mpv, IINA; on Android any installed player).
+  - **File info** (Settings in the player → More): container, codecs, resolution, frame rate, bit depth, HDR format,
+    every audio and subtitle track, and how it reaches the screen.
   - Collections play in order (**Play all**).
 - **Subtitles:**
   - Embedded Matroska tracks are read around the playhead, so they show up right away, even on a torrent that's still
@@ -177,6 +181,11 @@ Back up `/data`. Everything else can be rebuilt.
   Discord status in the desktop app. Features still being shaped wait under Settings → Beta.
 - **Live TV:** M3U, Xtream, Stalker/Ministra and HDHomeRun inputs, the iptv-org directory and an XMLTV guide.
 - **People:** invite-only accounts, profiles, expiring guest links, and watch rooms with chat.
+- **Watch together between apps:** in the desktop and Android apps (each with its own server), **Together** gives a code
+  that friends enter in their own Nova app (menu → Watch together). Everyone plays the title from their own sources;
+  play, pause, seeking, the episode, subtitles and audio language stay in step, and anyone can change them. The apps
+  connect to each other directly (WebRTC; public Nostr relays only pass on the encrypted introductions), and the
+  session lasts as long as anyone is in it.
 - **Plugins:**
   - Stremio-compatible manifests, sandboxed with Node's permission model, written with a TypeScript SDK.
   - Plugins can add sources, metadata, media types, UI actions, assistant tools and jobs.
@@ -197,7 +206,9 @@ variable of that name); without it the Discord option stays hidden.
 
 The Android app lives in `mobile/` (Capacitor). Build the web app and the server first, then run
 `node mobile/scripts/bundle-android.mjs` on Linux (it needs `zip`, `ar`, `tar` and `readelf`): it packs the server and web
-app into the app's assets and fetches Termux's Node.js build for Android with its libraries into `jniLibs`. Then
+app into the app's assets and fetches Termux's Node.js build for Android with its libraries into `jniLibs`. With
+`NOVA_FFMPEG_DIR` set it also adds the phone's FFmpeg, built from the FFmpeg sources with the Android NDK by
+`mobile/scripts/build-ffmpeg-android.sh <abi> <dir>`. Then
 `npm --prefix mobile install`, `npx cap sync android` in `mobile/`, and build `mobile/android` with Android Studio or
 `./gradlew assembleRelease -PnovaVersion=x.y.z` (JDK 21 and the Android SDK). CI signs it with the key in the
 `NOVA_ANDROID_*` repository secrets, and tests the phone's own server in an emulator.
@@ -214,3 +225,5 @@ What changed in each release is in [CHANGELOG.md](CHANGELOG.md).
 ## License
 
 MIT. The Windows app bundles FFmpeg binaries, which are licensed separately under the GPL; see `bin/README.txt` in the app.
+The Android app bundles a small FFmpeg (LGPL 2.1) built from the unmodified FFmpeg 7.1.1 sources by
+`mobile/scripts/build-ffmpeg-android.sh`.

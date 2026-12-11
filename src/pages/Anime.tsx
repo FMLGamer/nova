@@ -271,13 +271,14 @@ function MonthView({ month, onOpenWeek }: { month: number; onOpenWeek: (week: nu
           const inMonth = d.getMonth() === first.getMonth();
           const today = sameDay(d, now);
           return (
-            <div key={i} className={cls('flex min-h-32 min-w-0 flex-col rounded-2xl border p-1.5', today ? 'border-accent/50 bg-accent/[0.08]' : 'border-line bg-white/[0.02]', !inMonth && 'opacity-45')}>
-              <div className={cls('px-1.5 pb-1 text-sm font-semibold tabular-nums', today && 'text-gradient')}>{d.getDate()}</div>
+            // Days of other months fade, but not the popover a day opens (it would fade along and show through).
+            <div key={i} className={cls('flex min-h-32 min-w-0 flex-col rounded-2xl border p-1.5', today ? 'border-accent/50 bg-accent/[0.08]' : 'border-line bg-white/[0.02]', !inMonth && 'border-line/50')}>
+              <div className={cls('px-1.5 pb-1 text-sm font-semibold tabular-nums', today && 'text-gradient', !inMonth && 'opacity-45')}>{d.getDate()}</div>
               <div className="space-y-0.5">
                 {list.slice(0, MAX).map((e) => {
                   const watched = isWatched(e);
                   return (
-                    <Link key={`${e.item.id}:${e.episode}`} to={titlePath(e.item.id)} className={cls('flex items-center gap-1.5 rounded-lg px-1.5 py-1 text-[11.5px] hover:bg-white/8', watched && 'opacity-55')} title={`${e.item.title} · Episode ${e.episode}`}>
+                    <Link key={`${e.item.id}:${e.episode}`} to={titlePath(e.item.id)} className={cls('flex items-center gap-1.5 rounded-lg px-1.5 py-1 text-[11.5px] hover:bg-white/8', (watched || !inMonth) && 'opacity-50')} title={`${e.item.title} · Episode ${e.episode}`}>
                       {watched ? <Check className="size-3 shrink-0 text-ok" strokeWidth={3} /> : <span className="shrink-0 text-faint tabular-nums">{fmtAirTime(e.airingAt)}</span>}
                       <span className="truncate font-medium">{e.item.title}</span>
                       <span className="shrink-0 text-faint">{e.episode}</span>
@@ -285,9 +286,50 @@ function MonthView({ month, onOpenWeek }: { month: number; onOpenWeek: (week: nu
                   );
                 })}
                 {list.length > MAX && (
-                  <button onClick={() => onOpenWeek(firstWeek + Math.floor(i / 7))} className="px-1.5 text-[11px] font-medium text-muted hover:text-fg">
-                    +{list.length - MAX} more
-                  </button>
+                  <Menu
+                    align={i % 7 < 4 ? 'left' : 'right'}
+                    up={Math.floor(i / 7) >= weeksShown - 2}
+                    width="w-80"
+                    trigger={(open, toggle) => (
+                      <button onClick={toggle} aria-expanded={open} className={cls('rounded-md px-1.5 text-[11px] font-medium hover:text-fg', open ? 'text-fg' : 'text-muted')}>
+                        +{list.length - MAX} more
+                      </button>
+                    )}
+                  >
+                    {(close) => (
+                      <>
+                        <div className="px-2.5 pt-1.5 pb-1 text-xs font-semibold tracking-wider text-faint uppercase">
+                          {d.toLocaleDateString(undefined, { weekday: 'long', day: 'numeric', month: 'long' })}
+                        </div>
+                        <div className="max-h-80 overflow-y-auto">
+                          {list.map((e) => {
+                            const watched = isWatched(e);
+                            return (
+                              <Link
+                                key={`${e.item.id}:${e.episode}`}
+                                to={titlePath(e.item.id)}
+                                onClick={close}
+                                className={cls('flex items-center gap-2 rounded-xl px-2.5 py-1.5 text-sm hover:bg-white/8', watched && 'opacity-55')}
+                              >
+                                {watched ? <Check className="size-3.5 shrink-0 text-ok" strokeWidth={3} /> : <span className="w-16 shrink-0 text-xs whitespace-nowrap text-faint tabular-nums">{fmtAirTime(e.airingAt)}</span>}
+                                <span className="min-w-0 flex-1 truncate">{e.item.title}</span>
+                                <span className="shrink-0 text-xs text-faint">E{e.episode}</span>
+                              </Link>
+                            );
+                          })}
+                        </div>
+                        <button
+                          onClick={() => {
+                            close();
+                            onOpenWeek(firstWeek + Math.floor(i / 7));
+                          }}
+                          className="mt-1 w-full rounded-xl px-2.5 py-1.5 text-left text-xs font-medium text-muted hover:bg-white/8 hover:text-fg"
+                        >
+                          Show this week
+                        </button>
+                      </>
+                    )}
+                  </Menu>
                 )}
               </div>
             </div>
@@ -475,7 +517,7 @@ export default function Anime() {
       title="Anime"
       hero={(size) => (featured ? <Hero item={featured} size={size} eyebrow="This season" /> : seasonal.isLoading ? <HeroSkeleton size={size} /> : null)}
       sections={{
-        continue: <ContinueRail type="anime" />,
+        continue: <ContinueRail type="anime" page="anime" />,
         upnext: <UpNextRail type="anime" />,
         latest: <LatestEpisodesRail />,
         schedule: <Schedule />,

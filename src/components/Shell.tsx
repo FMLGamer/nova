@@ -15,6 +15,7 @@ import {
   Music2,
   Radio,
   Search,
+  Popcorn,
   Settings,
   Shield,
   Sparkles,
@@ -231,6 +232,11 @@ function ProfileMenu() {
             <MenuItem icon={<Settings />} onClick={go('/settings')}>
               Settings
             </MenuItem>
+            {appConfig?.mode === 'desktop' && (
+              <MenuItem icon={<Popcorn />} onClick={go('/together')}>
+                Watch together
+              </MenuItem>
+            )}
             {session.account.isAdmin && (
               <MenuItem icon={<Shield />} onClick={go('/admin')}>
                 Server

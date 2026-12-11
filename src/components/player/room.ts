@@ -1,5 +1,6 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { withProfile } from '../../lib/api';
+import { linkedSession, type LinkedSettings, type LinkedSnapshot } from '../../lib/together';
 import type { RoomChat, RoomMember, RoomState, RoomTarget } from '../../lib/types';
 
 export interface RoomApi {
@@ -94,5 +95,74 @@ export function useRoom(code: string | null, onRemote: (s: RoomState, by: string
     sendChat: useCallback((text) => send({ t: 'chat', text }), []),
     react: useCallback((emoji) => send({ t: 'react', emoji }), []),
     setBuffering: useCallback((on) => send({ t: 'buffering', on }), []),
+  };
+}
+
+const EMPTY: LinkedSnapshot = { connected: false, members: [], chat: [], reactions: [], target: null, settings: { subs: null, audio: null } };
+const empty = () => EMPTY;
+
+/**
+ * The same, for a session between Nova apps that each run their own server (see lib/together.ts). The title and
+ * which episode are followed by the Watch page; this keeps play, pause, seeks, subtitles and audio in step.
+ */
+export function useLinkedRoom(
+  code: string | null,
+  me: { name: string; avatar: string | null },
+  onRemote: (s: RoomState, by: string, reason: string) => void,
+  onSettings: (s: LinkedSettings) => void,
+  livePosition: () => { playing: boolean; position: number; rate: number } | null,
+): RoomApi & { setSettings: (s: Partial<LinkedSettings>) => void; resync: () => void } {
+  const session = useMemo(() => (code ? linkedSession(code) : null), [code]);
+  const subscribe = useCallback((f: () => void) => (session ? session.listen(f) : () => undefined), [session]);
+  const snap = useSyncExternalStore(subscribe, session ? session.getSnapshot : empty);
+  const remote = useRef(onRemote);
+  remote.current = onRemote;
+  const settings = useRef(onSettings);
+  settings.current = onSettings;
+  const live = useRef(livePosition);
+  live.current = livePosition;
+
+  useEffect(() => {
+    if (!session) return;
+    session.retain();
+    session.livePosition = () => live.current();
+    const offPlayback = session.listenPlayback((s, by, reason) => remote.current(s, by, reason));
+    const offSettings = session.listenSettings((s) => settings.current(s));
+    // A player that opens in a running session starts where everyone is, with their subtitles and audio.
+    const t = window.setTimeout(() => {
+      const now = session.currentPlayback();
+      if (now) remote.current(now, '', 'join');
+      const s = session.currentSettings();
+      if (s) settings.current(s);
+    }, 0);
+    return () => {
+      window.clearTimeout(t);
+      offPlayback();
+      offSettings();
+      session.livePosition = null;
+      session.release();
+    };
+  }, [session]);
+
+  useEffect(() => {
+    session?.setMe(me.name, me.avatar);
+  }, [session, me.name, me.avatar]);
+
+  return {
+    connected: snap.connected,
+    you: session ? 'you' : null,
+    members: snap.members,
+    chat: snap.chat,
+    reactions: snap.reactions,
+    sendState: useCallback((s, reason) => session?.setPlayback(s, reason), [session]),
+    sendChat: useCallback((text) => session?.say(text), [session]),
+    react: useCallback((emoji) => session?.sendReaction(emoji), [session]),
+    setBuffering: useCallback((on) => session?.setBuffering(on), [session]),
+    setSettings: useCallback((s) => session?.setSettings(s), [session]),
+    /** Where everyone is, again: for a video that just became ready (seeking before that may not stick). */
+    resync: useCallback(() => {
+      const now = session?.currentPlayback();
+      if (now) remote.current(now, '', 'join');
+    }, [session]),
   };
 }

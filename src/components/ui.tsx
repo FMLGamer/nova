@@ -132,7 +132,7 @@ export function Segmented<T extends string>({
 }) {
   const id = useId();
   return (
-    <div className={cls('inline-flex rounded-full bg-white/6 p-1', className)} role="tablist">
+    <div className={cls('scrollbar-none inline-flex max-w-full overflow-x-auto rounded-full bg-white/6 p-1', className)} role="tablist">
       {options.map((o) => (
         <button
           key={o.value}
@@ -358,7 +358,7 @@ export function Modal({
   return createPortal(
     <AnimatePresence>
       {open && (
-        <motion.div className="fixed inset-0 z-[120] flex items-end justify-center sm:items-center sm:p-6" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }}>
+        <motion.div className="app-no-drag fixed inset-0 z-[120] flex items-end justify-center sm:items-center sm:p-6" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }}>
           <div className="absolute inset-0 bg-black/60 backdrop-blur-sm" onClick={onClose} />
           <motion.div
             role="dialog"

@@ -1,9 +1,17 @@
 package io.github.fmlgamer.nova;
 
+import android.Manifest;
 import android.content.Context;
+import android.content.Intent;
+import android.content.pm.PackageManager;
+import android.net.Uri;
+import android.os.Build;
 import android.os.Environment;
 import android.util.Log;
 import android.webkit.CookieManager;
+
+import androidx.core.app.ActivityCompat;
+import androidx.core.content.ContextCompat;
 
 import com.getcapacitor.JSObject;
 import com.getcapacitor.Plugin;
@@ -53,6 +61,7 @@ public class LocalServer extends Plugin {
 
     @PluginMethod
     public void start(PluginCall call) {
+        askForNotifications();
         new Thread(() -> {
             try {
                 JSObject r = new JSObject();
@@ -68,7 +77,40 @@ public class LocalServer extends Plugin {
     @PluginMethod
     public void stop(PluginCall call) {
         stopServer();
+        NovaServerService.stop(getContext());
         call.resolve();
+    }
+
+    /** Android 13+: the notice that Nova runs in the background is a notification, which needs the user's yes. */
+    private void askForNotifications() {
+        if (Build.VERSION.SDK_INT < 33 || getActivity() == null) return;
+        if (ContextCompat.checkSelfPermission(getContext(), Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED) return;
+        ActivityCompat.requestPermissions(getActivity(), new String[] { Manifest.permission.POST_NOTIFICATIONS }, 7);
+    }
+
+    /**
+     * Opens a stream in another app on the phone (VLC, MX Player...), which plays formats the built-in player can't.
+     * Pages ask for it by navigating to nova-open://play?url=...&type=...&title=... (works from any server's page).
+     */
+    @Override
+    public Boolean shouldOverrideLoad(Uri url) {
+        if (!"nova-open".equals(url.getScheme())) return null;
+        try {
+            Uri target = Uri.parse(url.getQueryParameter("url"));
+            String scheme = target.getScheme();
+            if (!"http".equals(scheme) && !"https".equals(scheme)) return true;
+            String type = url.getQueryParameter("type");
+            Intent view = new Intent(Intent.ACTION_VIEW);
+            view.setDataAndType(target, type != null && type.startsWith("video/") ? type : "video/*");
+            String title = url.getQueryParameter("title");
+            if (title != null) view.putExtra("title", title);
+            Intent chooser = Intent.createChooser(view, "Play with");
+            chooser.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+            getContext().startActivity(chooser);
+        } catch (Exception e) {
+            Log.w(TAG, "couldn't open in another app", e);
+        }
+        return true;
     }
 
     static File nodeBinary(Context ctx) {
@@ -102,6 +144,7 @@ public class LocalServer extends Plugin {
         }
         waitHealthy(home);
         signIn(secret(keyFile));
+        NovaServerService.start(ctx);
         return URL_BASE;
     }
 
@@ -191,6 +234,12 @@ public class LocalServer extends Plugin {
         env.put("NOVA_DESKTOP_KEY", key);
         env.put("MAX_TRANSCODES", "0");
         env.put("CACHE_TOTAL_MB", "4096");
+        // A small FFmpeg (see build-ffmpeg-android.sh): converts Dolby/DTS audio and reads any file; no HTTPS of its own.
+        File ffmpeg = new File(libs, "libnovaffmpeg.so");
+        File ffprobe = new File(libs, "libnovaffprobe.so");
+        if (ffmpeg.exists()) env.put("FFMPEG_PATH", ffmpeg.getAbsolutePath());
+        if (ffprobe.exists()) env.put("FFPROBE_PATH", ffprobe.getAbsolutePath());
+        env.put("NOVA_FFMPEG_NO_TLS", "1");
         Log.i(TAG, "starting the server");
         process = pb.start();
         lifeline = process.getOutputStream();

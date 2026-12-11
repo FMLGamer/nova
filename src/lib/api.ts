@@ -312,6 +312,7 @@ export const api = {
     saveIntegrations: (b: Record<string, string>) => put<{ integrations: Record<string, { set: boolean; fromEnv: boolean }> }>('/api/admin/integrations', b),
     options: () => get<{ options: { serverDownloads: boolean } }>('/api/admin/options').then((r) => r.options),
     saveOptions: (b: { serverDownloads?: boolean }) => put<{ options: { serverDownloads: boolean } }>('/api/admin/options', b).then((r) => r.options),
+    anilist: () => get<{ usage: T.AnilistUsage }>('/api/admin/anilist').then((r) => r.usage),
     updateAccount: (id: string, b: Partial<T.AccountSettings>) =>
       patch<{ settings: T.AccountSettings }>(`/api/admin/accounts/${id}`, b).then((r) => r.settings),
     deleteAccount: (id: string) => del(`/api/admin/accounts/${id}`),

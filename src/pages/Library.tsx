@@ -31,7 +31,7 @@ import { useCollections, useMyList, useSession } from '../lib/queries';
 import { errorText, toast } from '../lib/store';
 import type { CalendarEntry, Collection } from '../lib/types';
 import { PosterCard } from '../components/media';
-import { Badge, Button, Empty, Input, Modal, Progress, Segmented, Spinner } from '../components/ui';
+import { Badge, Button, Empty, Input, Menu, Modal, Progress, Segmented, Spinner } from '../components/ui';
 import { Stats, TrackerLists } from './LibraryExtras';
 
 const TABS = [
@@ -209,7 +209,7 @@ function CalendarView() {
       </div>
       {isLoading && <Spinner />}
       {view === 'week' ? (
-        <div className="grid gap-2 sm:grid-cols-7">
+        <div className="grid grid-cols-1 gap-2 sm:grid-cols-7">
           {days.map((d) => {
             const list = entriesOn(d);
             const isToday = sameDay(d, today);
@@ -233,16 +233,40 @@ function CalendarView() {
               {d}
             </div>
           ))}
-          {days.map((d) => {
+          {days.map((d, i) => {
             const list = entriesOn(d);
             const other = d.getMonth() !== anchor.getMonth();
             return (
-              <div key={d.toISOString()} className={cls('min-h-24 rounded-xl border p-1', sameDay(d, today) ? 'border-accent/50' : 'border-line', other && 'opacity-40')}>
-                <div className="px-1 text-xs text-muted">{d.getDate()}</div>
-                {list.slice(0, 3).map((e) => (
-                  <Entry key={`${e.mediaId}:${e.season}:${e.episode}`} e={e} compact />
-                ))}
-                {list.length > 3 && <div className="px-1 text-[10px] text-faint">+{list.length - 3} more</div>}
+              <div key={d.toISOString()} className={cls('min-h-24 min-w-0 rounded-xl border p-1', sameDay(d, today) ? 'border-accent/50' : 'border-line')}>
+                <div className={cls('px-1 text-xs text-muted', other && 'opacity-40')}>{d.getDate()}</div>
+                <div className={cls(other && 'opacity-40')}>
+                  {list.slice(0, 3).map((e) => (
+                    <Entry key={`${e.mediaId}:${e.season}:${e.episode}`} e={e} compact />
+                  ))}
+                </div>
+                {list.length > 3 && (
+                  <Menu
+                    align={i % 7 < 4 ? 'left' : 'right'}
+                    up={i >= 28}
+                    width="w-72"
+                    trigger={(open, toggle) => (
+                      <button onClick={toggle} aria-expanded={open} className={cls('px-1 text-[10px] hover:text-fg', open ? 'text-fg' : 'text-faint')}>
+                        +{list.length - 3} more
+                      </button>
+                    )}
+                  >
+                    {() => (
+                      <>
+                        <div className="px-2 pt-1 pb-1 text-xs font-semibold tracking-wider text-faint uppercase">{d.toLocaleDateString(undefined, { weekday: 'long', day: 'numeric', month: 'long' })}</div>
+                        <div className="max-h-80 overflow-y-auto">
+                          {list.map((e) => (
+                            <Entry key={`${e.mediaId}:${e.season}:${e.episode}`} e={e} />
+                          ))}
+                        </div>
+                      </>
+                    )}
+                  </Menu>
+                )}
               </div>
             );
           })}
@@ -297,7 +321,7 @@ function Downloads() {
           </div>
         ))}
         {!offline.entries.length && !jobs.length && <p className="text-sm text-muted">Download episodes and movies from their page (or a whole season at once) to watch them without a connection.</p>}
-        <div className="grid gap-2 sm:grid-cols-2">
+        <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
           {offline.entries.map((e) => (
             <div key={e.itemKey} className="group flex items-center gap-3 rounded-2xl border border-line p-2.5">
               {e.poster ? <img src={e.poster} alt="" className="h-16 w-11 shrink-0 rounded-lg object-cover" /> : <div className="h-16 w-11 rounded-lg bg-white/5" />}
@@ -386,7 +410,7 @@ function Downloads() {
         <section>
           <h2 className="mb-1 font-display text-xl font-semibold">Missing episodes</h2>
           <p className="mb-4 text-sm text-muted">Aired episodes of shows you follow that aren't on the server yet.</p>
-          <div className="grid gap-2 sm:grid-cols-2">
+          <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
             {missing.data.map((m) => (
               <div key={m.mediaId} className="flex items-center gap-3 rounded-2xl border border-line p-2.5">
                 {m.poster && <img src={m.poster} alt="" className="h-16 w-11 shrink-0 rounded-lg object-cover" />}

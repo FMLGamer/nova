@@ -121,7 +121,7 @@ export default function PluginMeta() {
       {videos.length > 0 && (
         <div className="mt-10">
           <h2 className="mb-3 font-display text-xl font-semibold">{readable ? 'Chapters' : 'Episodes'}</h2>
-          <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
+          <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-3">
             {videos.map((v) => (
               <button
                 key={v.id}

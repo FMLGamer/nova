@@ -109,7 +109,7 @@ function GuestTitle({ detail, onBack }: { detail: CatalogDetail; onBack: () => v
                 ))}
             </div>
           )}
-          <div className="grid gap-2 lg:grid-cols-2">
+          <div className="grid grid-cols-1 gap-2 lg:grid-cols-2">
             {episodes.data?.map((ep) => (
               <button key={ep.id} onClick={() => start(ep)} className="flex gap-4 rounded-2xl p-2 text-left hover:bg-white/5">
                 <div className="relative aspect-video w-40 shrink-0 overflow-hidden rounded-xl bg-ink-800">

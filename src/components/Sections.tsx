@@ -5,64 +5,80 @@ import { useInfiniteQuery, useQuery, useQueryClient } from '@tanstack/react-quer
 import { BookOpen, Radio, X } from 'lucide-react';
 import { api } from '../lib/api';
 import { episodeLabel, fmtAirTime, fmtLeft, titlePath, watchPath } from '../lib/format';
-import { useCollections, useContinue, useContributions, useMyList, useSession, useUpNext } from '../lib/queries';
+import { useCollections, useContinue, useContributions, useMyList, usePrefs, useSession, useUpNext } from '../lib/queries';
+import { pageLayout, type PageId } from '../lib/layout';
 import { useApp } from '../lib/store';
-import type { CatalogItem, MediaType, ReadingProgress, Recommendations } from '../lib/types';
+import type { CatalogItem, MediaType, ReadingProgress, Recommendations, UpNext } from '../lib/types';
 import { PosterCard, Rail, RailSkeleton, WideCard } from './media';
 import { PluginRail } from '../pages/PluginMeta';
 
 type Typed = { type?: MediaType };
 const of = (type: MediaType | undefined) => (t: string) => !type || t === type;
 
-export function ContinueRail({ type }: Typed) {
+export function ContinueRail({ type, page }: Typed & { page?: PageId }) {
   const qc = useQueryClient();
   const { data } = useContinue();
-  const items = data?.filter((p) => of(type)(p.mediaType));
-  if (!items?.length) return null;
+  const { data: prefs } = usePrefs();
+  const { data: upnext } = useUpNext();
+  // Without an Up next row on the page, the next episode of what you keep up with continues here.
+  const merge = Boolean(page) && !pageLayout(page!, prefs).sections.includes('upnext');
+  const started = (data ?? []).filter((p) => of(type)(p.mediaType)).map((p) => ({ at: p.updatedAt, p, u: null }));
+  const next = merge ? (upnext ?? []).filter((u) => of(type)(u.mediaType)).map((u) => ({ at: u.updatedAt ?? '', p: null, u })) : [];
+  const items = [...started, ...next].sort((a, b) => b.at.localeCompare(a.at));
+  if (!items.length) return null;
   return (
     <Rail title="Continue watching" wide>
-      {items.map((p) => (
-        <WideCard
-          key={p.itemKey}
-          to={watchPath({ mediaId: p.mediaId, season: p.season, episode: p.episode })}
-          image={p.backdrop ?? p.poster}
-          title={p.title ?? 'Untitled'}
-          subtitle={[episodeLabel(p.mediaType, p.season, p.episode), fmtLeft(p.positionSeconds, p.durationSeconds)].filter(Boolean).join(' · ')}
-          progress={p.durationSeconds ? p.positionSeconds / p.durationSeconds : 0}
-          detailsTo={titlePath(p.mediaId, { season: p.season, episode: p.episode })}
-          onRemove={async () => {
-            await api.progress.remove(p.itemKey);
-            qc.invalidateQueries({ queryKey: ['continue'] });
-          }}
-        />
-      ))}
+      {items.map(({ p, u }) =>
+        p ? (
+          <WideCard
+            key={p.itemKey}
+            to={watchPath({ mediaId: p.mediaId, season: p.season, episode: p.episode })}
+            image={p.backdrop ?? p.poster}
+            title={p.title ?? 'Untitled'}
+            subtitle={[episodeLabel(p.mediaType, p.season, p.episode), fmtLeft(p.positionSeconds, p.durationSeconds)].filter(Boolean).join(' · ')}
+            progress={p.durationSeconds ? p.positionSeconds / p.durationSeconds : 0}
+            detailsTo={titlePath(p.mediaId, { season: p.season, episode: p.episode })}
+            onRemove={async () => {
+              await api.progress.remove(p.itemKey);
+              qc.invalidateQueries({ queryKey: ['continue'] });
+            }}
+          />
+        ) : (
+          <UpNextCard key={u!.itemKey} u={u!} />
+        ),
+      )}
     </Rail>
   );
 }
 
-export function UpNextRail({ type }: Typed) {
+function UpNextCard({ u }: { u: UpNext }) {
   const qc = useQueryClient();
+  return (
+    <WideCard
+      to={watchPath({ mediaId: u.mediaId, season: u.season, episode: u.episode })}
+      image={u.still ?? u.backdrop ?? u.poster}
+      title={u.title}
+      subtitle={[episodeLabel(u.mediaType, u.season, u.episode), u.episodeTitle].filter(Boolean).join(' · ')}
+      badge={<span className="bg-gradient-accent rounded-md px-1.5 py-0.5 text-[10px] font-bold text-on-accent uppercase">New</span>}
+      detailsTo={titlePath(u.mediaId, { season: u.season, episode: u.episode })}
+      removeLabel="Remove from Up next"
+      onRemove={async () => {
+        qc.setQueriesData<UpNext[]>({ queryKey: ['upnext'] }, (old) => old?.filter((x) => x.itemKey !== u.itemKey));
+        await api.me.dismissUpNext(u.itemKey);
+        qc.invalidateQueries({ queryKey: ['upnext'] });
+      }}
+    />
+  );
+}
+
+export function UpNextRail({ type }: Typed) {
   const { data } = useUpNext();
   const items = data?.filter((u) => of(type)(u.mediaType));
   if (!items?.length) return null;
   return (
     <Rail title="Up next" wide>
       {items.map((u) => (
-        <WideCard
-          key={u.itemKey}
-          to={watchPath({ mediaId: u.mediaId, season: u.season, episode: u.episode })}
-          image={u.still ?? u.backdrop ?? u.poster}
-          title={u.title}
-          subtitle={[episodeLabel(u.mediaType, u.season, u.episode), u.episodeTitle].filter(Boolean).join(' · ')}
-          badge={<span className="bg-gradient-accent rounded-md px-1.5 py-0.5 text-[10px] font-bold text-on-accent uppercase">New</span>}
-          detailsTo={titlePath(u.mediaId, { season: u.season, episode: u.episode })}
-          removeLabel="Remove from Up next"
-          onRemove={async () => {
-            qc.setQueriesData<typeof data>({ queryKey: ['upnext'] }, (old) => old?.filter((x) => x.itemKey !== u.itemKey));
-            await api.me.dismissUpNext(u.itemKey);
-            qc.invalidateQueries({ queryKey: ['upnext'] });
-          }}
-        />
+        <UpNextCard key={u.itemKey} u={u} />
       ))}
     </Rail>
   );

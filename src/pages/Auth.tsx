@@ -30,7 +30,7 @@ function Timeline() {
 
 function AuthScene({ step, title, subtitle, children, footer }: { step: string; title: string; subtitle: string; children: ReactNode; footer: ReactNode }) {
   return (
-    <div className="grid min-h-dvh bg-[#08080b] lg:grid-cols-[1.15fr_1fr]">
+    <div className="grid min-h-dvh grid-cols-1 bg-[#08080b] lg:grid-cols-[1.15fr_1fr]">
       <style>{'@keyframes scrub { from { left: 0 } to { left: 100% } }'}</style>
       <aside className="relative flex flex-col justify-between gap-10 border-white/8 px-6 pt-8 pb-8 sm:px-12 lg:border-r lg:py-12">
         <div className="flex items-center gap-2.5">

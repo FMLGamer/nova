@@ -75,9 +75,10 @@ if (config.mode === 'desktop') {
   app.use('/engine/:token', engineGateway(app));
 }
 
-// Client-mode web apps talk to the viewer's local Nova engine and WebTorrent trackers.
+// Client-mode web apps talk to the viewer's local Nova engine and WebTorrent trackers; the apps (desktop mode) to the
+// Nostr relays that introduce watch-together sessions between apps (lib/together.ts in the web app).
 const engineHosts = config.torrentMode === 'client' ? [`http://127.0.0.1:${config.enginePort}`, `http://localhost:${config.enginePort}`] : [];
-const trackerHosts = config.torrentMode === 'client' ? ['wss:'] : [];
+const trackerHosts = config.torrentMode === 'client' || config.mode === 'desktop' ? ['wss:'] : [];
 
 // CSP tuned for the SPA: self-hosted code, posters from any HTTPS host, media
 // from our origin (torrent/library/live proxies) or blob: (offline copies).

@@ -292,7 +292,7 @@ export class CastMedia {
     const dur = to !== null ? ['-t', (to - from).toFixed(3)] : [];
     const ss = from > 0 ? ['-ss', from.toFixed(3)] : [];
     if (src.diskPath) return [...ss, ...dur, '-i', src.diskPath];
-    if (src.url) {
+    if (src.url && !config.ffmpegNoTls) {
       const h = src.headers ? ['-headers', Object.entries(src.headers).map(([k, v]) => `${k}: ${v}\r\n`).join('')] : [];
       return [...h, ...ss, ...dur, '-i', src.url];
     }

@@ -53,7 +53,7 @@ export function Browse({ kind }: { kind: 'movies' | 'shows' }) {
         featured ? <Hero item={featured} size={size} eyebrow={kind === 'movies' ? 'Featured film' : 'Featured series'} /> : q.isLoading ? <HeroSkeleton size={size} /> : null
       }
       sections={{
-        continue: <ContinueRail type={type} />,
+        continue: <ContinueRail type={type} page={kind} />,
         upnext: <UpNextRail type={type} />,
         airing: <AiringRail type={type} />,
         mylist: <MyListRail type={type} />,

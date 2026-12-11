@@ -19,8 +19,12 @@
         </defs>
         <path d="M256 92c10 74 34 120 72 146 22 15 50 22 92 18-42 4-70 12-92 28-38 26-62 72-72 136-10-64-34-110-72-136-22-16-50-24-92-28 42 4 70-3 92-18 38-26 62-72 72-146z" fill="url(#g)" />
       </svg>
+      <div id="starting" class="starting" role="status">
+        <span class="spinner" aria-hidden="true"></span>
+        <p>Starting Nova on this phone…</p>
+      </div>
       <h1>Connect to your Nova</h1>
-      <p class="lead">Enter the address of your Nova server, the same one you open in a browser.</p>
+      <p class="lead">Enter the address of your Nova server, the same one you open in a browser. Nova remembers your choice; change it later under Settings → About.</p>
       <form id="form" novalidate>
         <input id="url" type="url" inputmode="url" autocomplete="url" autocapitalize="off" spellcheck="false" placeholder="https://nova.example.com" required />
         <button id="go" type="submit">Connect</button>
@@ -44,6 +48,11 @@
       const saved = localStorage.getItem(KEY);
       const localServer = novaShell.localServer();
       // Straight to the server unless the user asked to pick another one.
+      if (saved && saved !== 'local' && !params.has('change')) location.replace(saved);
+      // Nova on this phone was picked before: start it without showing the choice again.
+      const autoLocal = saved === 'local' && !params.has('change') && Boolean(localServer);
+      if (autoLocal) document.body.classList.add('auto');
+      const showChoice = () => document.body.classList.remove('auto');
       if (saved && saved !== 'local' && !params.has('change')) location.replace(saved);
 
       const input = document.getElementById('url');
@@ -116,6 +125,7 @@
           localStorage.setItem(KEY, 'local');
           location.replace(url);
         } catch (e) {
+          showChoice();
           error.textContent = `Nova couldn't start on this phone: ${e && e.message ? e.message : e}`;
           error.hidden = false;
           localButton.disabled = button.disabled = false;
@@ -124,11 +134,11 @@
       }
       if (localServer) {
         localServer.available().then(({ available }) => {
-          if (!available) return;
+          if (!available) return showChoice();
           localBox.hidden = false;
           localButton.onclick = useLocal;
-          if (saved === 'local' && !params.has('change')) useLocal();
-        });
+          if (autoLocal) useLocal();
+        }, showChoice);
       }
     </script>
   </body>

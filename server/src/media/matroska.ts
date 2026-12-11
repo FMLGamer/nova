@@ -115,7 +115,10 @@ const ID = {
   PixelWidth: 0xb0,
   PixelHeight: 0xba,
   Colour: 0x55b0,
+  BitsPerChannel: 0x55b2,
   TransferCharacteristics: 0x55ba,
+  BlockAdditionMapping: 0x41e4,
+  BlockAddIDType: 0x41e7,
   Audio: 0xe1,
   Channels: 0x9f,
   ContentEncodings: 0x6d80,
@@ -237,6 +240,11 @@ export interface MkvTrack {
   height: number | null;
   channels: number | null;
   hdr: boolean;
+  /** Video: bits per colour channel, the HDR kind, Dolby Vision metadata. */
+  bitDepth: number | null;
+  hdrFormat: 'HDR10' | 'HLG' | null;
+  dolbyVision: boolean;
+  profile: string | null;
   defaultDurationNs: number | null;
   /** Only kept for subtitle tracks (the ASS header lives here). */
   codecPrivate: Buffer | null;
@@ -319,6 +327,27 @@ function codecName(type: MkvTrack['type'], id: string): string {
 
 export const TEXT_SUBTITLE_CODECS = new Set(['subrip', 'ass', 'ssa', 'webvtt']);
 
+/** Profile and bit depth from the decoder record at the start of a video track's CodecPrivate. */
+const HEVC_PROFILES: Record<number, string> = { 1: 'Main', 2: 'Main 10', 3: 'Main Still Picture', 4: 'Range Extensions' };
+const AVC_PROFILES: Record<number, string> = { 66: 'Baseline', 77: 'Main', 88: 'Extended', 100: 'High', 110: 'High 10', 122: 'High 4:2:2', 244: 'High 4:4:4' };
+export function videoFormat(codec: string, cp: Buffer): { profile: string | null; bitDepth: number | null } {
+  if (codec === 'hevc' && cp.length >= 19 && cp[0] === 1) {
+    const idc = cp[1]! & 0x1f;
+    return { profile: HEVC_PROFILES[idc] ?? null, bitDepth: (cp[17]! & 7) + 8 };
+  }
+  if (codec === 'h264' && cp.length >= 2 && cp[0] === 1) {
+    const idc = cp[1]!;
+    const profile = AVC_PROFILES[idc] ?? null;
+    return { profile, bitDepth: idc === 110 || idc === 122 || idc === 244 ? 10 : idc ? 8 : null };
+  }
+  if (codec === 'av1' && cp.length >= 3 && (cp[0]! & 0x80)) {
+    const high = (cp[2]! >> 6) & 1;
+    const twelve = (cp[2]! >> 5) & 1;
+    return { profile: ['Main', 'High', 'Professional'][cp[1]! >> 5] ?? null, bitDepth: high ? (twelve ? 12 : 10) : 8 };
+  }
+  return { profile: null, bitDepth: null };
+}
+
 async function parseTrack(w: Window, entry: Header): Promise<MkvTrack> {
   const t: MkvTrack = {
     number: 0,
@@ -333,6 +362,10 @@ async function parseTrack(w: Window, entry: Header): Promise<MkvTrack> {
     height: null,
     channels: null,
     hdr: false,
+    bitDepth: null,
+    hdrFormat: null,
+    dolbyVision: false,
+    profile: null,
     defaultDurationNs: null,
     codecPrivate: null,
     compression: null,
@@ -383,7 +416,8 @@ async function parseTrack(w: Window, entry: Header): Promise<MkvTrack> {
               if (col.id === ID.TransferCharacteristics) {
                 const tc = uint(await data(w, col));
                 t.hdr = tc === 16 || tc === 18;
-              }
+                t.hdrFormat = tc === 16 ? 'HDR10' : tc === 18 ? 'HLG' : null;
+              } else if (col.id === ID.BitsPerChannel) t.bitDepth = uint(await data(w, col)) || null;
             }
           }
         }
@@ -391,6 +425,12 @@ async function parseTrack(w: Window, entry: Header): Promise<MkvTrack> {
       case ID.Audio:
         for await (const a of children(w, c.dataStart, c.end)) {
           if (a.id === ID.Channels) t.channels = uint(await data(w, a));
+        }
+        break;
+      case ID.BlockAdditionMapping:
+        // Dolby Vision configuration ('dvcC' / 'dvvC' / 'dvwC').
+        for await (const m of children(w, c.dataStart, c.end)) {
+          if (m.id === ID.BlockAddIDType && [0x64766343, 0x64767643, 0x64767743].includes(uint(await data(w, m)))) t.dolbyVision = true;
         }
         break;
       case ID.ContentEncodings:
@@ -419,7 +459,12 @@ async function parseTrack(w: Window, entry: Header): Promise<MkvTrack> {
   t.codec = codecName(t.type, t.codecId);
   if (priv && t.type === 'subtitle') t.codecPrivate = Buffer.from(await data(w, priv, 4 << 20));
   // The first bytes of an avcC/hvcC record name the profile (10-bit H.264 can't be cast as-is).
-  if (priv && t.type === 'video') t.codecPrivate = Buffer.from(await data(w, priv, 32));
+  if (priv && t.type === 'video') {
+    t.codecPrivate = Buffer.from(await data(w, priv, 32));
+    const f = videoFormat(t.codec, t.codecPrivate);
+    t.profile = f.profile;
+    t.bitDepth ??= f.bitDepth;
+  }
   return t;
 }
 

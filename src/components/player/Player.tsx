@@ -13,6 +13,7 @@ import {
   Download,
   ExternalLink,
   Gauge,
+  Info,
   Languages,
   ListVideo,
   Maximize,
@@ -38,13 +39,15 @@ import { api } from '../../lib/api';
 import { desktop, publicImage, setPresence } from '../../lib/desktop';
 import { cls, episodeLabel, fmtBytes, fmtClock, fmtSpeed, langName, matchesLanguage } from '../../lib/format';
 import { useOffline } from '../../lib/offline';
-import { useContributions, useEpisodes, usePrefs, useSavePrefs, useSession } from '../../lib/queries';
+import { androidApp } from '../../lib/mobile';
+import { useAppConfig, useContributions, useEpisodes, usePrefs, useProfile, useSavePrefs, useSession } from '../../lib/queries';
 import { errorText, toast } from '../../lib/store';
 import type { CatalogDetail, Episode, MediaTracks, RoomState, RoomTarget, SubtitleOption } from '../../lib/types';
 import { Segmented, Slider, Spinner, Switch } from '../ui';
 import { useEnhancer, type EnhanceMode } from './enhance';
 import { useAssRenderer } from './ass';
-import { useRoom } from './room';
+import { useLinkedRoom, useRoom } from './room';
+import { isLinkedCode, linkedSession, newLinkedCode, type LinkedSettings } from '../../lib/together';
 import { cueStyle, cuesAt, useSubtitleTrack, type SubtitleSource } from './subtitles';
 import { CastDevices, CastRemote, type ActiveCast, type CastPick } from './Cast';
 import { eventKey, shortcutMap } from './shortcuts';
@@ -89,19 +92,36 @@ export interface PlayerProps {
 }
 
 type Mode = 'direct' | 'remux' | 'transcode';
-type Panel = 'episodes' | 'subtitles' | 'audio' | 'settings' | 'room' | 'cast' | null;
+type Panel = 'episodes' | 'subtitles' | 'audio' | 'settings' | 'room' | 'cast' | 'info' | null;
 
 const BROWSER_AUDIO = new Set(['aac', 'mp3', 'opus', 'vorbis', 'flac', 'mp2']);
 const TEXT_SUBS = new Set(['subrip', 'srt', 'ass', 'ssa', 'webvtt', 'mov_text', 'text', 'stl']);
 const SLEEP = [0, 15, 30, 45, 60, 90, -1];
 
-export function videoCodecPlayable(codec: string): boolean {
+/**
+ * Whether this browser (or phone) decodes the video itself. 10-bit needs its own check: plenty of devices decode 8-bit
+ * HEVC but not 10-bit, and no browser decodes 10-bit H.264 (common in older anime releases).
+ */
+export function videoCodecPlayable(codec: string, info: { bitDepth?: number | null; profile?: string | null } = {}): boolean {
   const c = codec.toLowerCase();
-  if (c === 'h264' || c === 'vp9' || c === 'vp8' || c === 'av1') return true;
+  const deep = (info.bitDepth ?? 8) > 8 || /10|4:2:2|4:4:4/.test(info.profile ?? '');
+  const mse = (type: string) => typeof MediaSource !== 'undefined' && MediaSource.isTypeSupported(type);
+  if (c === 'h264') return !deep;
+  if (c === 'vp8') return true;
+  if (c === 'vp9') return !deep || mse('video/mp4; codecs="vp09.02.10.10"') || mse('video/webm; codecs="vp09.02.10.10"');
+  if (c === 'av1') return mse(`video/mp4; codecs="av01.0.08M.${deep ? '10' : '08'}"`) || (!deep && !mse('video/mp4; codecs="avc1.42E01E"'));
   if (c === 'hevc' || c === 'h265') {
-    return typeof MediaSource !== 'undefined' && (MediaSource.isTypeSupported('video/mp4; codecs="hvc1.1.6.L93.B0"') || MediaSource.isTypeSupported('video/mp4; codecs="hev1.1.6.L93.B0"'));
+    return deep
+      ? mse('video/mp4; codecs="hvc1.2.4.L120.90"') || mse('video/mp4; codecs="hev1.2.4.L120.90"')
+      : mse('video/mp4; codecs="hvc1.1.6.L93.B0"') || mse('video/mp4; codecs="hev1.1.6.L93.B0"');
   }
   return false;
+}
+
+/** Nova for Android: hands a stream to another app on the phone (VLC, MX Player...), which plays every format. */
+export function openInAnotherApp(url: string, type: string, title: string): void {
+  const q = new URLSearchParams({ url, type: type.startsWith('video/') ? type : 'video/*', title });
+  location.href = `nova-open://play?${q}`;
 }
 
 function Panel({ title, onClose, children }: { title: string; onClose: () => void; children: ReactNode }) {
@@ -139,12 +159,146 @@ function Heading({ children }: { children: ReactNode }) {
   return <div className="px-3 pt-4 pb-1.5 text-[11px] font-semibold tracking-wider text-faint uppercase">{children}</div>;
 }
 
+const CODECS: Record<string, string> = {
+  h264: 'H.264 (AVC)',
+  hevc: 'H.265 (HEVC)',
+  h265: 'H.265 (HEVC)',
+  av1: 'AV1',
+  vp9: 'VP9',
+  vp8: 'VP8',
+  mpeg2video: 'MPEG-2',
+  mpeg4: 'MPEG-4 Part 2',
+  aac: 'AAC',
+  ac3: 'Dolby Digital (AC-3)',
+  eac3: 'Dolby Digital Plus (E-AC-3)',
+  truehd: 'Dolby TrueHD',
+  mlp: 'Dolby TrueHD',
+  dts: 'DTS',
+  opus: 'Opus',
+  vorbis: 'Vorbis',
+  flac: 'FLAC',
+  mp3: 'MP3',
+  mp2: 'MP2',
+  pcm: 'PCM',
+  subrip: 'SRT',
+  srt: 'SRT',
+  ass: 'ASS',
+  ssa: 'SSA',
+  webvtt: 'WebVTT',
+  mov_text: 'MP4 text',
+  hdmv_pgs_subtitle: 'PGS (picture)',
+  dvd_subtitle: 'VobSub (picture)',
+  dvb_subtitle: 'DVB (picture)',
+};
+const codecName = (c: string) => CODECS[c.toLowerCase()] ?? c.toUpperCase();
+const CONTAINERS: Record<string, string> = { matroska: 'Matroska (MKV)', mp4: 'MP4', avi: 'AVI', mpegts: 'MPEG-TS', webm: 'WebM', flv: 'FLV', asf: 'ASF (WMV)' };
+const channelName = (n: number | null | undefined) => (!n ? null : n === 1 ? 'mono' : n === 2 ? 'stereo' : `${n - 1}.1`);
+
+function InfoRow({ label, children }: { label: string; children: ReactNode }) {
+  return (
+    <div className="flex gap-3 px-3 py-1 text-sm">
+      <span className="w-28 shrink-0 text-muted">{label}</span>
+      <span className="min-w-0 flex-1 break-words">{children}</span>
+    </div>
+  );
+}
+
+/** What the file is (container, codecs, tracks) and how it reaches this screen. */
+function FileInfo({
+  playable,
+  tracks,
+  mode,
+  height,
+  audioTrack,
+  video,
+  duration,
+}: {
+  playable: Playable;
+  tracks: MediaTracks | null;
+  mode: Mode;
+  height: number;
+  audioTrack: number | null;
+  video: HTMLVideoElement | null;
+  duration: number;
+}) {
+  // The picture and dropped frames change while it plays.
+  const [, tick] = useState(0);
+  useEffect(() => {
+    const t = setInterval(() => tick((n) => n + 1), 1000);
+    return () => clearInterval(t);
+  }, []);
+  const v = tracks?.video;
+  const seconds = tracks?.duration ?? (duration || null);
+  const bitrate = tracks?.bitrate ?? (playable.size && seconds ? (playable.size * 8) / seconds : null);
+  const quality = video?.getVideoPlaybackQuality?.();
+  const defAudio = Math.max(0, tracks?.audio.findIndex((a) => a.default) ?? 0);
+  const playingAudio = audioTrack ?? tracks?.audio[defAudio]?.index ?? null;
+  const lang = (l: string | null) => (l ? langName(l) : null);
+  return (
+    <div className="select-text">
+      <Heading>File</Heading>
+      <InfoRow label="Name">{playable.name || '—'}</InfoRow>
+      {playable.label && <InfoRow label="Source">{playable.label}</InfoRow>}
+      <InfoRow label="Container">{tracks?.container ? (CONTAINERS[tracks.container] ?? tracks.container) : (playable.mime || '—')}</InfoRow>
+      {playable.size > 0 && <InfoRow label="Size">{fmtBytes(playable.size)}</InfoRow>}
+      {seconds && <InfoRow label="Length">{fmtClock(seconds)}</InfoRow>}
+      {bitrate && <InfoRow label="Bitrate">{bitrate >= 1e6 ? `${(bitrate / 1e6).toFixed(1)} Mb/s` : `${Math.round(bitrate / 1e3)} kb/s`}</InfoRow>}
+
+      {v && (
+        <>
+          <Heading>Video</Heading>
+          <InfoRow label="Codec">
+            {codecName(v.codec)}
+            {v.profile ? ` · ${v.profile}` : ''}
+          </InfoRow>
+          {v.width && v.height && <InfoRow label="Resolution">{`${v.width}×${v.height}`}</InfoRow>}
+          {v.fps && <InfoRow label="Frame rate">{`${v.fps} fps`}</InfoRow>}
+          {v.bitDepth && <InfoRow label="Colour depth">{`${v.bitDepth}-bit`}</InfoRow>}
+          <InfoRow label="Dynamic range">{v.hdrFormat ?? (v.hdr ? 'HDR' : 'SDR')}</InfoRow>
+        </>
+      )}
+
+      {!!tracks?.audio.length && (
+        <>
+          <Heading>Audio</Heading>
+          {tracks.audio.map((a, i) => (
+            <InfoRow key={a.index} label={a.index === playingAudio ? 'Playing' : `Track ${i + 1}`}>
+              {[codecName(a.codec), channelName(a.channels), lang(a.language), a.title].filter(Boolean).join(' · ')}
+            </InfoRow>
+          ))}
+        </>
+      )}
+
+      {(!!tracks?.subtitles.length || !!tracks?.otherSubtitles?.length) && (
+        <>
+          <Heading>Subtitles</Heading>
+          {[...(tracks?.subtitles ?? []), ...(tracks?.otherSubtitles ?? [])].map((s, i) => (
+            <InfoRow key={i} label={`Track ${i + 1}`}>
+              {[codecName(s.codec), lang(s.language), s.title, 'forced' in s && s.forced ? 'forced' : null].filter(Boolean).join(' · ')}
+            </InfoRow>
+          ))}
+        </>
+      )}
+
+      <Heading>Playback</Heading>
+      <InfoRow label="Stream">{playable.blobUrl ? 'Downloaded copy' : mode === 'direct' ? 'Original file' : mode === 'remux' ? 'Original picture, converted audio' : `Converted live to ${height}p`}</InfoRow>
+      {video && video.videoWidth > 0 && <InfoRow label="On screen">{`${video.videoWidth}×${video.videoHeight}`}</InfoRow>}
+      {quality && quality.totalVideoFrames > 0 && <InfoRow label="Dropped frames">{`${quality.droppedVideoFrames} of ${quality.totalVideoFrames}`}</InfoRow>}
+      {!tracks && !playable.blobUrl && <p className="px-3 pt-2 text-xs text-faint">Reading the file…</p>}
+    </div>
+  );
+}
+
 export function Player(p: PlayerProps) {
   const { playable } = p;
   const { data: prefs } = usePrefs();
   const savePrefs = useSavePrefs();
   const { data: session } = useSession();
   const { data: contrib } = useContributions();
+  const profile = useProfile();
+  const { data: appConfig } = useAppConfig();
+  // The Windows/macOS/Linux and Android apps run their own server: watching together links them to each other.
+  const standalone = appConfig?.mode === 'desktop';
   const offline = useOffline();
   const transcodeAllowed = Boolean(session?.settings.transcodingEnabled);
   const isOffline = Boolean(playable.blobUrl);
@@ -268,7 +422,7 @@ export function Player(p: PlayerProps) {
     if (!tracks || compatChecked.current || isOffline) return;
     compatChecked.current = true;
     const audio = tracks.audio.find((a) => a.default) ?? tracks.audio[0];
-    const videoOk = !tracks.video || videoCodecPlayable(tracks.video.codec);
+    const videoOk = !tracks.video || videoCodecPlayable(tracks.video.codec, tracks.video);
     // Dual-audio files: switch to the first language you asked for that the file has.
     const wanted = (p.mediaType === 'anime' ? prefs?.anime.audioLanguages : prefs?.torrent.preferredLanguages) ?? [];
     const preferred = tracks.audio.length > 1 ? wanted.map((l) => tracks.audio.find((a) => matchesLanguage(l, a.language, a.title))).find(Boolean) : undefined;
@@ -280,7 +434,11 @@ export function Player(p: PlayerProps) {
     if (!videoOk && mode !== 'transcode' && transcodeAllowed) switchMode('transcode');
     // E-AC-3, AC-3, DTS, TrueHD...: browsers play the picture in silence, so convert the audio.
     else if (!audioOk && mode === 'direct') switchMode('remux');
-    else if (!videoOk && mode !== 'transcode') toast(`This release is ${tracks.video!.codec.toUpperCase()}, which your browser may not play. Pick another source if it stays black.`, 'bad');
+    else if (!videoOk && mode !== 'transcode')
+      toast(
+        `This release is ${tracks.video!.bitDepth && tracks.video!.bitDepth > 8 ? `${tracks.video!.bitDepth}-bit ` : ''}${tracks.video!.codec.toUpperCase()}, which ${androidApp ? 'this phone' : 'your browser'} may not play. ${androidApp ? 'Open it in another app (Settings → Open in) or pick' : 'Pick'} another source if it stays black.`,
+        'bad',
+      );
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [tracks]);
 
@@ -322,20 +480,31 @@ export function Player(p: PlayerProps) {
 
   const showFlash = (icon: ReactNode) => setFlash({ id: Date.now(), icon });
 
-  const room = useRoom(
-    p.roomCode,
-    (s: RoomState, by, reason) => {
-      const v = videoRef.current;
-      if (!v) return;
-      suppress.current = Date.now();
-      if (Math.abs(s.position - timeRef.current) > 1.5) seekTo(s.position, false);
-      if (s.rate !== v.playbackRate) v.playbackRate = s.rate;
-      if (s.playing && v.paused) v.play().catch(() => undefined);
-      if (!s.playing && !v.paused) v.pause();
-      if (by && reason && reason !== 'join' && reason !== 'tick') toast(`${by} ${reason === 'seek' ? 'skipped' : s.playing ? 'pressed play' : 'paused'}`);
-    },
-    p.onRoomTarget,
-  );
+  const onRoomState = (s: RoomState, by: string, reason: string) => {
+    const v = videoRef.current;
+    if (!v) return;
+    suppress.current = Date.now();
+    if (Math.abs(s.position - timeRef.current) > (!s.playing ? 0.4 : reason === 'join' ? 1 : 1.5)) seekTo(s.position, false);
+    if (s.rate !== v.playbackRate) v.playbackRate = s.rate;
+    if (s.playing && v.paused) v.play().catch(() => undefined);
+    if (!s.playing && !v.paused) v.pause();
+    if (by && reason && reason !== 'join' && reason !== 'tick' && reason !== 'target') toast(`${by} ${reason === 'seek' ? 'skipped' : s.playing ? 'pressed play' : 'paused'}`);
+  };
+  // Apps that each run their own server watch together in a linked session (lib/together.ts); others in the server's rooms.
+  const linked = isLinkedCode(p.roomCode);
+  const serverRoom = useRoom(linked ? null : p.roomCode, onRoomState, p.onRoomTarget);
+  const [shared, setShared] = useState<LinkedSettings | null>(null);
+  const linkedRoom = useLinkedRoom(linked ? p.roomCode : null, { name: profile?.name ?? 'Someone', avatar: profile?.avatar ?? null }, onRoomState, setShared, () => {
+    const v = videoRef.current;
+    return v ? { playing: !v.paused, position: timeRef.current, rate: v.playbackRate } : null;
+  });
+  const room = linked ? linkedRoom : serverRoom;
+  // Each app plays its own copy, so they drift apart (buffering, different sources): back in step every few seconds.
+  useEffect(() => {
+    if (!linked || !playing) return;
+    const id = window.setInterval(() => linkedRoom.resync(), 8000);
+    return () => window.clearInterval(id);
+  }, [linked, playing, linkedRoom.resync]);
 
   const broadcast = (reason: string) => {
     if (!p.roomCode || Date.now() - suppress.current < 600) return;
@@ -648,6 +817,8 @@ export function Player(p: PlayerProps) {
     if (subPicked.current || !prefs || (!tracks && !isOffline)) return;
     if (!prefs.ui.autoSelectSubtitles) return;
     subPicked.current = true;
+    // Watching together: the session's subtitles win (applied below).
+    if (linked && shared?.subs) return;
     const audio = tracks?.audio.find((a) => a.default) ?? tracks?.audio[0];
     if (audio && matchesLanguage(subLang, audio.language, audio.title) && p.mediaType !== 'anime') return;
     // "Signs & Songs" and forced tracks only translate on-screen text: never the automatic choice.
@@ -675,6 +846,43 @@ export function Player(p: PlayerProps) {
 
   const primarySubs = useSubtitleTrack(subChoice, timeRef);
   const secondarySubs = useSubtitleTrack(subSecondary, timeRef);
+
+  /** A subtitle picked by hand: in a linked session everyone switches to that language (each from their own file). */
+  const chooseSub = (s: SubtitleSource | null) => {
+    setSubChoice(s);
+    if (linked) linkedRoom.setSettings({ subs: s ? (s.lang ?? null) : 'off' });
+  };
+  const chooseAudio = (a: { index: number; codec: string; language: string | null }, isDefault: boolean) => {
+    if (isDefault && mode !== 'transcode' && BROWSER_AUDIO.has(a.codec.toLowerCase())) switchMode('direct', { track: null });
+    else switchMode(mode === 'transcode' ? 'transcode' : 'remux', { track: a.index });
+  };
+  // Someone in the session changed subtitles or audio: the closest match this copy has.
+  useEffect(() => {
+    if (!linked || !shared || (!tracks && !isOffline)) return;
+    const want = shared.subs;
+    if (want === 'off') setSubChoice(null);
+    else if (want && !(subChoice && matchesLanguage(want, subChoice.lang, subChoice.label))) {
+      const ignore = (prefs?.ui.subtitleIgnore ?? []).map((x) => x.toLowerCase()).filter(Boolean);
+      const own = embedded.find((s) => matchesLanguage(want, s.lang, s.label) && !ignore.some((x) => s.label.toLowerCase().includes(x)));
+      if (own) setSubChoice(own);
+      else
+        void searchOs(want).then((list) => {
+          const o = list.find((x) => x.match === 'exact' && matchesLanguage(want, x.language)) ?? list.find((x) => matchesLanguage(want, x.language));
+          if (o) setSubChoice(osSource(o));
+          else toast(`No ${langName(want)} subtitles for this copy`);
+        });
+    }
+    const lang = shared.audio;
+    if (lang && tracks?.audio.length) {
+      const def = Math.max(0, tracks.audio.findIndex((x) => x.default));
+      const current = tracks.audio.find((a) => a.index === (audioTrack ?? tracks.audio[def]?.index));
+      if (!current || !matchesLanguage(lang, current.language, current.title)) {
+        const i = tracks.audio.findIndex((a) => matchesLanguage(lang, a.language, a.title));
+        if (i >= 0) chooseAudio(tracks.audio[i]!, i === def);
+      }
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [shared, tracks, embedded]);
   const [assHost, setAssHost] = useState<HTMLDivElement | null>(null);
   const assHeader = primarySubs.header?.current ?? null;
   const styled = Boolean(subChoice?.mkv && assHeader && prefs?.ui.styledSubtitles !== false);
@@ -722,6 +930,17 @@ export function Player(p: PlayerProps) {
   useEffect(() => {
     if (!p.wantRoom || p.roomCode || roomRequested.current || !started || isOffline) return;
     roomRequested.current = true;
+    if (standalone) {
+      // Everyone plays it from their own Nova: the session only shares what and where.
+      const code = newLinkedCode();
+      const session = linkedSession(code);
+      session.setTarget({ mediaId: p.mediaId, mediaType: p.mediaType, season: p.season, episode: p.episode, title: p.title, poster: p.detail?.poster ?? null, imdbId: p.detail?.imdbId ?? null });
+      const v = videoRef.current;
+      if (v) session.setPlayback({ playing: !v.paused, position: timeRef.current, rate: v.playbackRate }, 'start');
+      p.onRoomCreated(code);
+      setPanel('room');
+      return;
+    }
     if (playable.api) {
       toast("Watch together needs a source the server streams; this one plays from your computer", 'bad');
       return;
@@ -799,7 +1018,7 @@ export function Player(p: PlayerProps) {
           void togglePip();
           break;
         case 'subtitles':
-          setSubChoice((s) => (s ? null : (embedded[0] ?? null)));
+          chooseSub(subChoice ? null : (embedded[0] ?? null));
           break;
         case 'faster':
         case 'slower':
@@ -829,6 +1048,7 @@ export function Player(p: PlayerProps) {
     }
     resumeApplied.current = true;
     v.play().catch(() => setPlaying(false));
+    if (linked) linkedRoom.resync();
   };
 
   const onVideoError = () => {
@@ -862,7 +1082,7 @@ export function Player(p: PlayerProps) {
   }, [started, playing, p.title, subtitleLine, Math.floor(duration), seeks]);
   useEffect(() => () => setPresence(null), []);
 
-  const external = async (kind: 'vlc' | 'mpv' | 'iina' | 'copy' | 'm3u') => {
+  const external = async (kind: 'vlc' | 'mpv' | 'iina' | 'copy' | 'm3u' | 'app') => {
     try {
       const links = playable.api
         ? { url: playable.path, vlc: `vlc://${playable.path}`, mpv: `mpv://${playable.path}`, iina: `iina://weblink?url=${encodeURIComponent(playable.path)}`, playlist: `#EXTM3U\n#EXTINF:-1,${p.title}\n${playable.path}\n` }
@@ -886,7 +1106,8 @@ export function Player(p: PlayerProps) {
         a.href = URL.createObjectURL(new Blob([links.playlist], { type: 'audio/x-mpegurl' }));
         a.download = `${p.title}.m3u`;
         a.click();
-      } else window.location.href = links[kind];
+      } else if (kind === 'app') openInAnotherApp(links.url, playable.mime, [p.title, subtitleLine].filter(Boolean).join(' · '));
+      else window.location.href = links[kind];
     } catch (e) {
       toast(errorText(e), 'bad');
     }
@@ -1103,10 +1324,15 @@ export function Player(p: PlayerProps) {
           <div className="max-w-md text-center">
             <h2 className="font-display text-2xl font-semibold">Playback stopped</h2>
             <p className="mt-2 text-muted">{error}</p>
-            <div className="mt-6 flex justify-center gap-2">
+            <div className="mt-6 flex flex-wrap justify-center gap-2">
               <button onClick={p.onSources} className="rounded-xl bg-white px-5 py-2.5 font-semibold text-black">
                 Choose another source
               </button>
+              {androidApp && !isOffline && (
+                <button onClick={() => void external('app')} className="glass rounded-xl px-5 py-2.5 font-semibold">
+                  Open in another app
+                </button>
+              )}
               <button onClick={p.onBack} className="glass rounded-xl px-5 py-2.5 font-semibold">
                 Back
               </button>
@@ -1411,12 +1637,12 @@ export function Player(p: PlayerProps) {
 
         {panel === 'subtitles' && (
           <Panel title="Subtitles" onClose={() => setPanel(null)}>
-            <Option active={!subChoice} onClick={() => setSubChoice(null)}>
+            <Option active={!subChoice} onClick={() => chooseSub(null)}>
               Off
             </Option>
             {embedded.length > 0 && <Heading>In the file</Heading>}
             {embedded.map((s) => (
-              <Option key={s.id} active={subChoice?.id === s.id} onClick={() => setSubChoice(s)} hint={subChoice?.id === s.id && primarySubs.loading ? <Spinner className="size-3.5" /> : undefined}>
+              <Option key={s.id} active={subChoice?.id === s.id} onClick={() => chooseSub(s)} hint={subChoice?.id === s.id && primarySubs.loading ? <Spinner className="size-3.5" /> : undefined}>
                 {s.label}
               </Option>
             ))}
@@ -1430,7 +1656,7 @@ export function Player(p: PlayerProps) {
             {osResults?.slice(0, 16).map((o) => {
               const s = osSource(o);
               return (
-                <Option key={s.id} active={subChoice?.id === s.id} onClick={() => setSubChoice(s)} hint={o.provider ?? (o.match === 'exact' ? 'Exact' : undefined)}>
+                <Option key={s.id} active={subChoice?.id === s.id} onClick={() => chooseSub(s)} hint={o.provider ?? (o.match === 'exact' ? 'Exact' : undefined)}>
                   {s.label}
                 </Option>
               );
@@ -1441,7 +1667,7 @@ export function Player(p: PlayerProps) {
             {subChoice && !matchesLanguage(subLang, subChoice.lang) && !subChoice.transform && (
               <>
                 <Heading>Translate</Heading>
-                <Option onClick={() => setSubChoice(translated(subChoice, subLang))}>
+                <Option onClick={() => chooseSub(translated(subChoice, subLang))}>
                   <span className="inline-flex items-center gap-2">
                     <Languages className="size-4" /> Translate this track to {langName(subLang)}
                   </span>
@@ -1494,8 +1720,8 @@ export function Player(p: PlayerProps) {
                   key={a.index}
                   active={active}
                   onClick={() => {
-                    if (i === def && mode !== 'transcode' && BROWSER_AUDIO.has(a.codec.toLowerCase())) return switchMode('direct', { track: null });
-                    switchMode(mode === 'transcode' ? 'transcode' : 'remux', { track: a.index });
+                    chooseAudio(a, i === def);
+                    if (linked) linkedRoom.setSettings({ audio: a.language ?? null });
                   }}
                   hint={`${a.codec.toUpperCase()}${a.channels ? ` ${a.channels > 2 ? `${a.channels - 1}.1` : a.channels === 2 ? 'stereo' : 'mono'}` : ''}`}
                 >
@@ -1503,6 +1729,12 @@ export function Player(p: PlayerProps) {
                 </Option>
               );
             })}
+          </Panel>
+        )}
+
+        {panel === 'info' && (
+          <Panel title="File info" onClose={() => setPanel(null)}>
+            <FileInfo playable={playable} tracks={tracks} mode={mode} height={height} audioTrack={audioTrack} video={videoEl} duration={videoDuration} />
           </Panel>
         )}
 
@@ -1612,6 +1844,9 @@ export function Player(p: PlayerProps) {
             </div>
 
             <Heading>More</Heading>
+            <Option onClick={() => setPanel('info')} hint={<Info className="size-4" />}>
+              File info
+            </Option>
             {!isOffline && !p.roomCode && (
               <Option
                 onClick={() => {
@@ -1621,7 +1856,7 @@ export function Player(p: PlayerProps) {
                 hint={<Users className="size-4" />}
               >
                 <span className="block">Watch together</span>
-                <span className="block whitespace-normal text-xs text-faint">Everyone has to be signed in on this same Nova server.</span>
+                <span className="block whitespace-normal text-xs text-faint">{standalone ? 'With friends in their own Nova app, each playing it from their own sources.' : 'Everyone has to be signed in on this same Nova server.'}</span>
               </Option>
             )}
             {!isOffline && (
@@ -1660,11 +1895,17 @@ export function Player(p: PlayerProps) {
                   </span>
                 </Heading>
                 <div className="grid grid-cols-3 gap-1.5 px-3">
-                  {(['vlc', 'mpv', 'iina'] as const).map((k) => (
-                    <button key={k} onClick={() => external(k)} className={cls('rounded-lg py-2 text-sm font-medium uppercase', prefs?.ui.externalPlayer === k ? 'bg-white text-black' : 'bg-white/8 hover:bg-white/12')}>
-                      {k}
+                  {androidApp ? (
+                    <button onClick={() => external('app')} className="col-span-3 rounded-lg bg-white/8 py-2 text-sm font-medium hover:bg-white/12">
+                      Another app on this phone
                     </button>
-                  ))}
+                  ) : (
+                    (['vlc', 'mpv', 'iina'] as const).map((k) => (
+                      <button key={k} onClick={() => external(k)} className={cls('rounded-lg py-2 text-sm font-medium uppercase', prefs?.ui.externalPlayer === k ? 'bg-white text-black' : 'bg-white/8 hover:bg-white/12')}>
+                        {k}
+                      </button>
+                    ))
+                  )}
                 </div>
                 <div className="mt-1.5 grid grid-cols-2 gap-1.5 px-3">
                   <button onClick={() => external('copy')} className="flex items-center justify-center gap-1.5 rounded-lg bg-white/8 py-2 text-sm hover:bg-white/12">
@@ -1704,18 +1945,27 @@ export function Player(p: PlayerProps) {
         {panel === 'room' && p.roomCode && (
           <Panel title="Watching together" onClose={() => setPanel(null)}>
             <div className="mx-2 rounded-2xl bg-white/6 p-4 text-center">
-              <div className="text-xs text-faint">Room code</div>
-              <div className="mt-1 font-mono text-3xl font-bold tracking-[0.3em]">{p.roomCode}</div>
+              <div className="text-xs text-faint">{linked ? 'Session code' : 'Room code'}</div>
+              <div className={cls('mt-1 font-mono font-bold', linked ? 'text-2xl tracking-[0.12em]' : 'text-3xl tracking-[0.3em]')}>{p.roomCode}</div>
               <button
                 onClick={() => {
-                  navigator.clipboard?.writeText(`${location.origin}/room/${p.roomCode}`);
-                  toast('Invite link copied', 'ok');
+                  navigator.clipboard?.writeText(linked ? p.roomCode! : `${location.origin}/room/${p.roomCode}`);
+                  toast(linked ? 'Code copied' : 'Invite link copied', 'ok');
                 }}
                 className="mt-3 inline-flex items-center gap-1.5 rounded-lg bg-white px-3 py-1.5 text-sm font-semibold text-black"
               >
-                <Copy className="size-3.5" /> Copy invite link
+                <Copy className="size-3.5" /> {linked ? 'Copy code' : 'Copy invite link'}
               </button>
-              <p className="mt-3 text-xs text-faint">Only works for people with an account on this server ({location.host}). Nova apps on other servers can't join.</p>
+              <p className="mt-3 text-xs text-faint">
+                {linked
+                  ? 'Friends with the Nova app join from their own app: menu → Watch together → enter this code. Everyone plays it from their own Nova and anyone can pause, skip or change episodes and subtitles. The session lasts while anyone is in it.'
+                  : `Only works for people with an account on this server (${location.host}). Nova apps on other servers can't join.`}
+              </p>
+              {linked && !room.connected && (
+                <p className="mt-2 inline-flex items-center gap-1.5 text-xs text-warn">
+                  <Spinner className="size-3" /> Connecting…
+                </p>
+              )}
             </div>
             <div className="mt-3 flex flex-wrap gap-2 px-2">
               {room.members.map((m) => (

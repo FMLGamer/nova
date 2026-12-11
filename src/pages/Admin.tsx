@@ -141,8 +141,43 @@ function Advanced() {
           <PortRow port={data.server.port} fromEnv={data.server.portFromEnv} />
         </SettingsGroup>
       )}
+      <AnilistUsageGroup />
       <Integrations />
     </div>
+  );
+}
+
+/** What used AniList's rate limit, which is per network: a personal token doesn't raise it. */
+function AnilistUsageGroup() {
+  const { data } = useQuery({ queryKey: ['admin-anilist'], queryFn: api.admin.anilist, refetchInterval: 15_000 });
+  if (!data) return null;
+  return (
+    <SettingsGroup title="AniList" hint="Anime details, schedules and tracking come from AniList, which allows a number of requests a minute per network, signed in or not. Nova stays under it, shares it with other Nova apps on the same network and answers whatever someone is looking at first.">
+      <Row label="Rate limit" hint={data.waitSec ? `AniList asked to wait ${data.waitSec} s.` : 'What AniList allows right now (30 while it is under heavy load, 90 otherwise).'}>
+        {data.limit ? `${data.limit} a minute` : 'Not asked yet'}
+      </Row>
+      <Row label="Requests" hint={data.limitedLastDay ? `${data.limitedLastDay} waited too long or were refused in the last day.` : 'None waited too long or were refused in the last day.'}>
+        <span className="tabular-nums">
+          {data.lastMinute} last minute · {data.lastHour} last hour · {data.lastDay} last day
+        </span>
+      </Row>
+      {data.sources.length > 0 && (
+        <Row label="By source" hint="Requests in the last hour / day." stack>
+          <div className="grid grid-cols-[1fr_auto_auto] gap-x-4 gap-y-1 text-sm tabular-nums">
+            {data.sources.map((s) => (
+              <Fragment key={s.label}>
+                <span className="truncate">
+                  {s.label}
+                  {s.limited > 0 && <span className="text-warn"> · {s.limited} refused</span>}
+                </span>
+                <span className="text-right text-muted">{s.hour}</span>
+                <span className="text-right text-muted">{s.day}</span>
+              </Fragment>
+            ))}
+          </div>
+        </Row>
+      )}
+    </SettingsGroup>
   );
 }
 
@@ -389,7 +424,7 @@ function People() {
               );
             })}
           </div>
-          <div className="mt-4 grid gap-4 sm:grid-cols-2">
+          <div className="mt-4 grid grid-cols-1 gap-4 sm:grid-cols-2">
             <label className="text-sm">
               <span className="text-muted">Streaming cache</span>
               <Select value={a.settings.cacheMb} onChange={(e) => act(() => api.admin.updateAccount(a.id, { cacheMb: Number(e.target.value) }), undefined, [['admin-overview']])} className="mt-1">
@@ -717,7 +752,7 @@ function Plugins() {
         </div>
       )}
       {tab === 'discover' && (
-        <div className="grid gap-4 sm:grid-cols-2">
+        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
           {registry.isLoading && <Spinner />}
           {registry.error && <p className="text-sm text-bad">{errorText(registry.error)}</p>}
           {registry.data?.map((r) => (
@@ -1129,7 +1164,7 @@ function LiveAdmin() {
     <div className="space-y-6">
       <Card>
         <h3 className="font-display text-lg font-semibold">Add a TV source</h3>
-        <div className="mt-4 grid gap-3 sm:grid-cols-2">
+        <div className="mt-4 grid grid-cols-1 gap-3 sm:grid-cols-2">
           <Select value={kind} onChange={(e) => { setKind(e.target.value); setCfg({}); }}>
             <option value="m3u">M3U playlist</option>
             <option value="xtream">Xtream Codes</option>
@@ -1263,7 +1298,7 @@ export default function Admin() {
       <h1 className="flex items-center gap-3 font-display text-4xl font-bold sm:text-6xl">
         Server <Cpu className="size-8 text-faint sm:size-10" />
       </h1>
-      <div className="mt-8 grid gap-8 lg:grid-cols-[220px_minmax(0,1fr)]">
+      <div className="mt-8 grid grid-cols-1 gap-8 lg:grid-cols-[220px_minmax(0,1fr)]">
         <div className="space-y-4">
           <SettingsSearch value={query} onChange={setQuery} placeholder="Search server settings" />
           <nav className={cls('scrollbar-none -mx-5 flex gap-1 overflow-x-auto px-5 lg:mx-0 lg:flex-col lg:px-0', q && 'opacity-50')}>

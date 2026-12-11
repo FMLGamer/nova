@@ -126,7 +126,7 @@ export function Stats() {
         <Big value={data.totals.movies} label="films finished" />
         <Big value={read} label="books & volumes finished" />
       </div>
-      <div className="grid gap-6 lg:grid-cols-2">
+      <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
         <Card>
           <h3 className="mb-4 font-display text-lg font-semibold">The last twelve months</h3>
           <div className="flex h-40 items-end gap-1.5">
@@ -155,7 +155,7 @@ export function Stats() {
       {data.top.length > 0 && (
         <Card>
           <h3 className="mb-4 font-display text-lg font-semibold">Most watched</h3>
-          <div className="grid gap-2 sm:grid-cols-2">
+          <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
             {data.top.map((t, i) => (
               <Link key={t.mediaId} to={titlePath(t.mediaId)} className="flex items-center gap-3 rounded-2xl p-2 hover:bg-white/5">
                 <span className="w-5 text-right font-display text-lg text-faint tabular-nums">{i + 1}</span>

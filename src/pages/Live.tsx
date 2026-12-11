@@ -222,7 +222,7 @@ export default function Live() {
           }
         />
       )}
-      <div ref={stage} className="relative z-10 grid scroll-mt-24 gap-6 px-5 sm:px-10 lg:grid-cols-[minmax(0,1fr)_340px]">
+      <div ref={stage} className="relative z-10 grid scroll-mt-24 grid-cols-1 gap-6 px-5 sm:px-10 lg:grid-cols-[minmax(0,1fr)_340px]">
         <div className="group relative aspect-video overflow-hidden rounded-3xl bg-black shadow-2xl ring-1 ring-white/10">
           {play ? <LiveVideo key={play.url} play={play} muted={muted} onError={(m) => toast(m, 'bad')} /> : <div className="grid size-full place-items-center"><Spinner /></div>}
           <div className="pointer-events-none absolute inset-x-0 bottom-0 flex items-end gap-3 bg-gradient-to-t from-black/80 to-transparent p-4 opacity-0 transition-opacity group-hover:opacity-100">

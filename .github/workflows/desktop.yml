@@ -87,8 +87,26 @@ jobs:
           npm run build
           npm --prefix server run build
 
+      # A small FFmpeg for the phone (Dolby/DTS audio, any container), built with the NDK once per script change.
+      - name: FFmpeg for the phone (cached)
+        id: ffmpeg
+        uses: actions/cache@v4
+        with:
+          path: build/ffmpeg-android
+          key: ffmpeg-android-arm-${{ hashFiles('mobile/scripts/build-ffmpeg-android.sh') }}
+
+      - name: Build FFmpeg for the phone
+        if: steps.ffmpeg.outputs.cache-hit != 'true'
+        run: |
+          for abi in arm64-v8a armeabi-v7a; do
+            bash mobile/scripts/build-ffmpeg-android.sh $abi build/ffmpeg-android/$abi > $RUNNER_TEMP/ffmpeg-$abi.log 2>&1 || { tail -n 60 $RUNNER_TEMP/ffmpeg-$abi.log; exit 1; }
+            tail -n 3 $RUNNER_TEMP/ffmpeg-$abi.log
+          done
+
       # 64-bit and 32-bit ARM: an APK with only 64-bit libraries wouldn't install on 32-bit phones and TV boxes.
       - name: Bundle the server and Node.js for the phone
+        env:
+          NOVA_FFMPEG_DIR: build/ffmpeg-android
         run: node mobile/scripts/bundle-android.mjs arm64-v8a armeabi-v7a
 
       - name: Copy the shell into the Android project
@@ -146,7 +164,22 @@ jobs:
           npm --prefix server ci
           npm --prefix mobile ci
 
+      - name: FFmpeg for the phone (cached)
+        id: ffmpeg
+        uses: actions/cache@v4
+        with:
+          path: build/ffmpeg-android
+          key: ffmpeg-android-x86_64-${{ hashFiles('mobile/scripts/build-ffmpeg-android.sh') }}
+
+      - name: Build FFmpeg for the phone
+        if: steps.ffmpeg.outputs.cache-hit != 'true'
+        run: |
+          bash mobile/scripts/build-ffmpeg-android.sh x86_64 build/ffmpeg-android/x86_64 > $RUNNER_TEMP/ffmpeg.log 2>&1 || { tail -n 60 $RUNNER_TEMP/ffmpeg.log; exit 1; }
+          tail -n 3 $RUNNER_TEMP/ffmpeg.log
+
       - name: Build a test app
+        env:
+          NOVA_FFMPEG_DIR: build/ffmpeg-android
         run: |
           npm run build
           npm --prefix server run build

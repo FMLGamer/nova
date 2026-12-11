@@ -10,6 +10,7 @@ import { episodeLabel, itemKeyFor, titlePath, watchPath } from '../lib/format';
 import { offlineUrl } from '../lib/offline';
 import { useDetail, useEpisodes, usePrefs, useSession } from '../lib/queries';
 import { errorText, toast } from '../lib/store';
+import { isLinkedCode, linkedSession, localMediaId, type LinkedTarget } from '../lib/together';
 import type { MediaFile, PlaySource, Release, RoomTarget, SourceSearch } from '../lib/types';
 import { Player, videoCodecPlayable, type Playable } from '../components/player/Player';
 import { SourcePicker } from '../components/player/SourcePicker';
@@ -73,6 +74,8 @@ export default function Watch() {
   const itemKey = itemKeyFor(mediaId, season, episode);
   const roomParam = params.get('room');
   const roomCode = roomParam && roomParam !== 'new' ? roomParam : null;
+  // A session between Nova apps (each with its own server): everyone picks their own source.
+  const linked = isLinkedCode(roomCode);
   const [wantRoom, setWantRoom] = useState(roomParam === 'new');
 
   const { data: detail } = useDetail(mediaId);
@@ -104,11 +107,11 @@ export default function Watch() {
     [filesQ.data, isMovie, isAnime, episode, season],
   );
 
-  const roomQ = useQuery({ queryKey: ['room', roomCode], queryFn: () => api.rooms.get(roomCode!), enabled: Boolean(roomCode), retry: false });
+  const roomQ = useQuery({ queryKey: ['room', roomCode], queryFn: () => api.rooms.get(roomCode!), enabled: Boolean(roomCode) && !linked, retry: false });
 
   // HEVC only fits when this browser can decode it (or the server converts video for this account).
   const unplayable = !session?.settings.transcodingEnabled && !videoCodecPlayable('hevc') ? 'h265' : undefined;
-  const sourcesUrl = roomCode ? null : api.play.sourcesUrl({ mediaId, season: season ?? undefined, episode: episode ?? undefined, unplayable });
+  const sourcesUrl = roomCode && !linked ? null : api.play.sourcesUrl({ mediaId, season: season ?? undefined, episode: episode ?? undefined, unplayable });
   const search = useSourceSearch(phase === 'init' || playable?.blobUrl ? null : sourcesUrl);
 
   // Reset when the episode changes.
@@ -179,7 +182,7 @@ export default function Watch() {
       const prog = progressQ.data;
       const resume = prog && !prog.finished && prog.positionSeconds > 5 ? prog.positionSeconds : 0;
       setStartAt(resume);
-      if (roomCode) return;
+      if (roomCode && !linked) return;
       const blob = await offlineUrl(itemKey);
       if (cancelled) return;
       if (blob) {
@@ -264,10 +267,47 @@ export default function Watch() {
   const next = nextEp ?? (nextInList ? { season: null, episode: 0, title: nextInList.title ?? 'Next', still: nextInList.poster, label: `Next in ${listQ.data!.name}` } : null);
   const keep = { ...(roomCode ? { room: roomCode } : {}), ...(listId ? { list: listId } : {}) };
 
-  const go = (s: number | null, e: number) => navigate(watchPath({ mediaId, season: s, episode: e }, keep), { replace: true });
+  // Linked session: follow what the others put on, and tell them when we move on.
+  const linkedCode = linked ? roomCode : null;
+  const targetFor = (s: number | null, e: number | null, other?: { mediaId: string; title: string | null; poster: string | null }): LinkedTarget => ({
+    mediaId: other?.mediaId ?? mediaId,
+    mediaType: (other?.mediaId ?? mediaId).split(':')[0]!,
+    season: s,
+    episode: e,
+    title: other ? (other.title ?? '') : (detail?.title ?? ''),
+    poster: other ? other.poster : (detail?.poster ?? null),
+    imdbId: other ? null : (detail?.imdbId ?? null),
+  });
+  useEffect(() => {
+    if (!linkedCode) return;
+    const s = linkedSession(linkedCode);
+    s.retain();
+    const off = s.listenTarget((t) => {
+      void localMediaId(t).then((local) => navigate(watchPath({ mediaId: local, season: t.season, episode: t.episode }, { room: linkedCode }), { replace: true }));
+    });
+    return () => {
+      off();
+      s.release();
+    };
+  }, [linkedCode, navigate]);
+  // Opened in a session that doesn't know what it plays yet (it was just started, or everyone else left).
+  useEffect(() => {
+    if (!linkedCode || !detail || detail.id !== mediaId) return;
+    const s = linkedSession(linkedCode);
+    if (!s.currentTarget()) s.setTarget(targetFor(season, episode));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [linkedCode, detail, mediaId]);
+
+  const go = (s: number | null, e: number) => {
+    if (linkedCode) linkedSession(linkedCode).setTarget(targetFor(s, e));
+    navigate(watchPath({ mediaId, season: s, episode: e }, keep), { replace: true });
+  };
   const goNext = () => {
     if (nextEp) go(nextEp.season, nextEp.episode);
-    else if (nextInList) navigate(watchPath({ mediaId: nextInList.mediaId }, keep), { replace: true });
+    else if (nextInList) {
+      if (linkedCode) linkedSession(linkedCode).setTarget(targetFor(null, null, { mediaId: nextInList.mediaId, title: nextInList.title, poster: nextInList.poster }));
+      navigate(watchPath({ mediaId: nextInList.mediaId }, keep), { replace: true });
+    }
   };
   const back = () => (window.history.length > 1 ? navigate(-1) : navigate(titlePath(mediaId)));
 
@@ -371,7 +411,7 @@ export default function Watch() {
             <Spinner className="size-10 text-white" />
             <div className="font-display text-xl font-semibold">{title}</div>
             <div className="text-sm text-muted">{epLabel ? `${epLabel} · ` : ''}Getting it ready…</div>
-            {!roomCode && (
+            {(!roomCode || linked) && (
               <button onClick={abandonPrepare} className="mt-2 rounded-full px-4 py-2 text-sm text-white/80 ring-1 ring-white/20 transition hover:bg-white/10 hover:text-white">
                 Choose another source
               </button>
@@ -387,9 +427,9 @@ export default function Watch() {
       )}
 
       <AnimatePresence>
-        {picker && (phase === 'pick' || phase === 'play') && !roomCode && (
-          <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} className="absolute inset-0 z-[70] overflow-y-auto bg-black/70 backdrop-blur-xl">
-            <div className="mx-auto max-w-3xl px-5 pt-6 pb-16 sm:pt-12">
+        {picker && (phase === 'pick' || phase === 'play') && (!roomCode || linked) && (
+          <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} className="app-no-drag absolute inset-0 z-[70] overflow-y-auto bg-black/70 backdrop-blur-xl">
+            <div className="mx-auto max-w-3xl px-5 pt-safe-6 pb-16 sm:pt-12">
               <div className="mb-6 flex items-start gap-3">
                 <button
                   onClick={() => (playable && phase === 'play' ? setPicker(false) : back())}

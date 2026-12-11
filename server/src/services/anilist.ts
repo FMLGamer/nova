@@ -1,4 +1,5 @@
 import { anilistQuery } from '../lib/anilist.js';
+import { isBackground } from '../lib/background.js';
 import { cached } from '../lib/cache.js';
 import { HttpError } from '../lib/http.js';
 import { stripHtml } from '../lib/upstream.js';
@@ -53,8 +54,8 @@ const MEDIA_FIELDS = `
   status
 `;
 
-async function anilist<T>(query: string, variables: Record<string, unknown>): Promise<T> {
-  return anilistQuery<T>(query, variables);
+async function anilist<T>(query: string, variables: Record<string, unknown>, label: string, background?: boolean): Promise<T> {
+  return anilistQuery<T>(query, variables, { label, background });
 }
 
 function mapAni(m: AniMedia): CatalogItem {
@@ -88,7 +89,7 @@ async function page(sort: string, extra = ''): Promise<CatalogItem[]> {
         }
       }
     }`;
-  const data = await anilist<{ Page: { media: AniMedia[] } }>(query, { sort: [sort] });
+  const data = await anilist<{ Page: { media: AniMedia[] } }>(query, { sort: [sort] }, 'Home rows');
   return data.Page.media.filter((m) => m.coverImage?.large).map(mapAni);
 }
 
@@ -113,7 +114,7 @@ export async function anilistSearch(query: string): Promise<CatalogItem[]> {
         }
       }
     }`;
-  const data = await anilist<{ Page: { media: (AniMedia & { popularity?: number | null })[] } }>(gql, { q: query });
+  const data = await anilist<{ Page: { media: (AniMedia & { popularity?: number | null })[] } }>(gql, { q: query }, 'Search');
   return data.Page.media.filter((m) => m.coverImage?.large).map((m) => ({ ...mapAni(m), popularity: m.popularity ?? null }));
 }
 
@@ -277,7 +278,7 @@ const FULL_FIELDS = `
 `;
 const BATCH = 50;
 const GATHER_MS = 30;
-const queued = new Map<number, { resolve: (m: FullMedia) => void; reject: (e: unknown) => void }[]>();
+const queued = new Map<number, { resolve: (m: FullMedia) => void; reject: (e: unknown) => void; background: boolean }[]>();
 let gathering: NodeJS.Timeout | null = null;
 
 async function flushMedia(): Promise<void> {
@@ -289,6 +290,8 @@ async function flushMedia(): Promise<void> {
     const data = await anilist<{ Page: { media: FullMedia[] } }>(
       `query ($ids: [Int]) { Page(perPage: ${BATCH}) { media(id_in: $ids, type: ANIME) { ${FULL_FIELDS} } } }`,
       { ids: batch.map(([id]) => id) },
+      'Title details',
+      batch.every(([, waiters]) => waiters.every((w) => w.background)),
     );
     const byId = new Map(data.Page.media.map((m) => [m.id, m]));
     for (const [id, waiters] of batch) {
@@ -307,7 +310,7 @@ function fetchMedia(id: number): Promise<FullMedia> {
   if (!Number.isInteger(id) || id <= 0) return Promise.reject(new HttpError(404, 'Not found on AniList'));
   return new Promise((resolve, reject) => {
     const waiters = queued.get(id) ?? [];
-    waiters.push({ resolve, reject });
+    waiters.push({ resolve, reject, background: isBackground() });
     queued.set(id, waiters);
     gathering ??= setTimeout(() => void flushMedia(), GATHER_MS);
   });
@@ -342,7 +345,7 @@ export async function anilistBrowse(opts: { genre?: string; sort?: string; page?
       sort: [sort],
       genre: opts.genre || undefined,
       format: opts.format || undefined,
-    });
+    }, 'Browse');
     return data.Page.media.filter((m) => m.coverImage?.large).map(mapAni);
   });
 }
@@ -370,7 +373,7 @@ export async function anilistAiring(ids: string[], fromSec: number, toSec: numbe
     for (let p = 1; p <= 6; p++) {
       const data = await anilist<{
         Page: { pageInfo: { hasNextPage: boolean }; airingSchedules: { episode: number; airingAt: number; media: AniMedia }[] };
-      }>(gql, { ids: ids.map(Number), from: fromSec, to: toSec, page: p });
+      }>(gql, { ids: ids.map(Number), from: fromSec, to: toSec, page: p }, 'Calendar');
       for (const s of data.Page.airingSchedules) {
         out.push({
           item: mapAni(s.media),
@@ -441,7 +444,7 @@ export async function anilistSchedule(weekOffset = 0): Promise<AiringEntry[]> {
           pageInfo: { hasNextPage: boolean };
           airingSchedules: { episode: number; airingAt: number; media: AniMedia & { isAdult?: boolean; countryOfOrigin?: string } }[];
         };
-      }>(gql, { start, end, page: p });
+      }>(gql, { start, end, page: p }, 'Schedule');
 
       for (const s of data.Page.airingSchedules) {
         if (s.media.isAdult || !s.media.coverImage?.large) continue;

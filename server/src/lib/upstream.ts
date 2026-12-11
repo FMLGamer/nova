@@ -7,6 +7,7 @@ const SERVICES: Record<string, string> = {
   'openlibrary.org': 'Open Library',
   'gutendex.com': 'Project Gutenberg',
   'api.jikan.moe': 'Jikan',
+  'api.tvmaze.com': 'TVmaze',
 };
 
 /** A readable name for the service behind a URL, for error messages. */

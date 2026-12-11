@@ -565,7 +565,7 @@ function AssistantSection() {
         ))}
       </Group>
       <Group title="Connect a model">
-        <div className="grid gap-3 py-3 sm:grid-cols-2">
+        <div className="grid grid-cols-1 gap-3 py-3 sm:grid-cols-2">
           <Select value={kind} onChange={(e) => setKind(e.target.value as AssistantProvider['kind'])} className="sm:col-span-2">
             {PROVIDER_KINDS.map((k) => (
               <option key={k.value} value={k.value}>
@@ -1022,7 +1022,7 @@ export default function Settings() {
   return (
     <div className="px-5 pt-24 sm:px-10 sm:pt-28">
       <h1 className="font-display text-4xl font-bold sm:text-6xl">Settings</h1>
-      <div className="mt-8 grid gap-8 lg:grid-cols-[240px_minmax(0,1fr)]">
+      <div className="mt-8 grid grid-cols-1 gap-8 lg:grid-cols-[240px_minmax(0,1fr)]">
         <div className="space-y-4">
           <SettingsSearch value={query} onChange={setQuery} placeholder="Search settings" />
           <nav className={cls('scrollbar-none -mx-5 flex gap-1 overflow-x-auto px-5 lg:mx-0 lg:flex-col lg:px-0', q && 'opacity-50')}>

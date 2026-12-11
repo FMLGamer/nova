@@ -1,4 +1,6 @@
 /** Runs background jobs on a fixed interval, never overlapping and never throwing. */
+import { inBackground } from './background.js';
+
 const jobs = new Map<string, { running: boolean; timer: NodeJS.Timeout }>();
 
 export function every(name: string, intervalMs: number, fn: () => Promise<unknown> | unknown, opts: { initialDelayMs?: number } = {}): void {
@@ -8,7 +10,7 @@ export function every(name: string, intervalMs: number, fn: () => Promise<unknow
     if (state.running) return;
     state.running = true;
     try {
-      await fn();
+      await inBackground(fn);
     } catch (err) {
       console.error(`[jobs] ${name} failed:`, err);
     } finally {

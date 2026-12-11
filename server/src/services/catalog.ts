@@ -2,10 +2,11 @@ import { cached } from '../lib/cache.js';
 import { HttpError } from '../lib/http.js';
 import type { CatalogDetail, CatalogItem, Episode, Row } from '../media/types.js';
 import { parseMediaId, stripAnimeSeason } from '../media/types.js';
-import { anilistDetail, anilistEpisodes, anilistRows, anilistSearch } from './anilist.js';
+import { anilistDetail, anilistEpisodes, anilistRows, anilistSearch, anilistTitles } from './anilist.js';
 import { aniZip, toEpisode, zipEpisodes } from './anizip.js';
 import { fillerMarks } from './filler.js';
 import { tmdbDetail, tmdbEpisodes, tmdbFindTv, tmdbRows, tmdbSearch, tmdbTvSeasons } from './tmdb.js';
+import { tvmazeAnimeEpisodes } from './tvmaze.js';
 
 async function settledRow(
   id: string,
@@ -83,6 +84,31 @@ function earliest(a: string | null | undefined, b: string | null | undefined): s
 }
 
 async function animeEpisodeList(providerId: string): Promise<Episode[]> {
+  const list = await animeEpisodeSources(providerId);
+  // New shows often have no synopses in any of those yet (ani.zip only knows shows mapped to TVDB); TVmaze often does.
+  if (!list.length || list.filter((e) => e.overview).length >= list.length / 2) return list;
+  try {
+    const [detail, titles, zip] = await Promise.all([anilistDetail(providerId), anilistTitles(providerId), aniZip(providerId)]);
+    const maze = await tvmazeAnimeEpisodes(`anime:${providerId}`, {
+      titles: [...new Set([detail.title, titles.english, titles.romaji, ...titles.synonyms].filter((t): t is string => Boolean(t)).map(stripAnimeSeason))],
+      year: detail.year,
+      count: list.length,
+      sequel: detail.relations.some((r) => r.relationType === 'PREQUEL'),
+      tvdb: zip?.mappings?.thetvdb_id,
+      imdb: zip?.mappings?.imdb_id,
+    });
+    if (!maze.size) return list;
+    return list.map((e) => {
+      const m = maze.get(e.episode);
+      if (!m) return e;
+      return { ...e, overview: e.overview || m.overview, title: /^Episode \d+$/.test(e.title) && m.title ? m.title : e.title, runtime: e.runtime ?? m.runtime };
+    });
+  } catch {
+    return list;
+  }
+}
+
+async function animeEpisodeSources(providerId: string): Promise<Episode[]> {
   const [aniList, zip] = await Promise.all([anilistEpisodes(providerId).catch(() => [] as Episode[]), aniZip(providerId)]);
   const zipped = zipEpisodes(zip);
   if (zipped.size) {

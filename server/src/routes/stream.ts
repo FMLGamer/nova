@@ -158,7 +158,7 @@ function seekableInput(ctx: StreamCtx, startSec: number): { args: string[]; stdi
   if (startSec <= 0) return ffInput(ctx.src);
   const ss = ['-ss', startSec.toFixed(2)];
   if (ctx.src.diskPath) return { args: [...ss, '-i', ctx.src.diskPath], stdin: null };
-  if (ctx.src.url) return { args: [...ss, ...ffInput(ctx.src).args], stdin: null };
+  if (ctx.src.url && !config.ffmpegNoTls) return { args: [...ss, ...ffInput(ctx.src).args], stdin: null };
   return { args: [...ss, '-i', internalUrl(ctx.kind, ctx.a, ctx.b)], stdin: null };
 }
 

@@ -2,6 +2,47 @@
 
 What changed in each Nova release. Each release on GitHub shows its section of this file.
 
+## [2.8.0] - 2026-12-11
+
+### New
+- **Watch together between Nova apps**: in the desktop and Android apps (which each run their own server), Together
+  now gives a session code that friends enter in their own Nova app (menu → Watch together). Everyone plays the title
+  from their own sources, and play, pause, seeking, the episode, subtitles and audio language stay in step. Everyone
+  has the same say, the session lasts as long as anyone is in it, and you can join (again) at any time. The apps
+  connect to each other directly; public Nostr relays only pass on the encrypted introductions. Nova servers keep their
+  own rooms as before.
+- **File info in the player** (Settings in the player → More → File info): container, size, bitrate, the video's codec,
+  profile, resolution, frame rate, bit depth and HDR format (HDR10, HLG, Dolby Vision), every audio and subtitle track,
+  and how it's played (original file, converted audio, converted live), with dropped frames.
+- **Nova for Android plays every format**: the app carries a small FFmpeg, so Nova on the phone converts audio the phone
+  can't play (Dolby Digital, Dolby Digital Plus, TrueHD, DTS) and reads every common file type. Nova checks whether the
+  phone decodes 10-bit and H.265 pictures itself, and **Open in → Another app on this phone** (also offered when a
+  file won't play) hands the stream to VLC, MX Player or any other player.
+- **AniList usage** under Server → Advanced: AniList's current rate limit, how many requests Nova made in the last
+  minute, hour and day, and what made them.
+
+### Changed
+- **Nova for Android remembers your choice**: with Nova on the phone picked once, the app starts it straight away on
+  the next launch instead of showing the choice again (Settings → About Nova → Switch server still goes back). The
+  server keeps running in the background, shown as a notification, until you close Nova from your recent apps, so
+  casting and downloads carry on with the screen off.
+- **Continue watching includes what's next**: when you finish an episode, the next one (once it's out) shows up in
+  Continue watching, for anime too, and so does the next episode of anime on your AniList or MyAnimeList Watching
+  list. (On pages that show the Up next row, it stays there.)
+- **Fewer and better-timed AniList requests**: AniList's rate limit is per network (a personal token doesn't raise it;
+  checked with one), so Nova now follows AniList's own count, which also covers other Nova apps on the same network,
+  lets whatever you're looking at go before background refreshes, and reads your list status for a title from your
+  cached list instead of asking per title.
+- "+x more" in the month schedule opens that day's full list in place instead of switching to the week view (the
+  Library calendar too).
+
+### Fixed
+- Episode descriptions for anime that ani.zip and TMDB don't know yet (often new shows, such as "The Laid-Off
+  Cheat-Granting Mage Enjoys a Second Lease on Life") now come from TVmaze.
+- The close button of the source list could only partly be clicked in the desktop app while a video played.
+- Pages on phones could scroll sideways (Settings, Server settings, title pages with long episode titles, Customize):
+  everything now fits the screen.
+
 ## [2.7.0] - 2026-11-27
 
 ### New

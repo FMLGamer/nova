@@ -101,6 +101,8 @@ export const config = {
   maxTranscodes: Number(env('MAX_TRANSCODES', '1')),
   ffmpegPath: env('FFMPEG_PATH', 'ffmpeg'),
   ffprobePath: env('FFPROBE_PATH', 'ffprobe'),
+  // An ffmpeg built without HTTPS (Nova for Android's): remote files reach it through this server instead.
+  ffmpegNoTls: env('NOVA_FFMPEG_NO_TLS', '') === '1',
   admin: {
     username: env('ADMIN_USERNAME', 'admin'),
     password: env('ADMIN_PASSWORD', ''),

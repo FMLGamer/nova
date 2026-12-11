@@ -76,7 +76,7 @@ const FIELDS = `id idMal title { romaji english native } description(asHtml: fal
   staff(sort: RELEVANCE, perPage: 3) { edges { role node { name { full } } } }`;
 
 async function anilist<T>(query: string, variables: Record<string, unknown>): Promise<T> {
-  return anilistQuery<T>(query, variables);
+  return anilistQuery<T>(query, variables, { label: 'Read' });
 }
 
 const formatOf = (m: AniManga): ReadFormat =>

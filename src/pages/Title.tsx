@@ -681,7 +681,7 @@ function Episodes({ detail, progress, serverEpisodes, initialSeason, focusEpisod
           ))}
         </div>
       )}
-      <div className="grid gap-1 lg:grid-cols-2">
+      <div className="grid grid-cols-1 gap-1 lg:grid-cols-2">
         {list.slice(page * PAGE, (page + 1) * PAGE).map((ep) => (
           <EpisodeRow
             key={ep.id}
@@ -978,7 +978,7 @@ export function Title() {
 
         <People detail={detail} />
 
-        <section className="grid gap-6 px-5 sm:grid-cols-2 sm:px-10 lg:grid-cols-3">
+        <section className="grid grid-cols-1 gap-6 px-5 sm:grid-cols-2 sm:px-10 lg:grid-cols-3">
           {detail.studios.length > 0 && (
             <div>
               <div className="text-xs font-semibold tracking-wider text-faint uppercase">Studio</div>
