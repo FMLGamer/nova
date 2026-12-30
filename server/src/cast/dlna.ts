@@ -48,7 +48,7 @@ export interface DlnaLoad {
 }
 
 export class DlnaRenderer {
-  status = { playerState: 'IDLE', currentTime: 0, duration: null as number | null, volume: 1, muted: false };
+  status = { playerState: 'IDLE', currentTime: 0, duration: null as number | null, volume: 1, muted: false, idleReason: undefined as string | undefined };
 
   constructor(private device: CastDevice) {}
 
@@ -100,6 +100,7 @@ export class DlnaRenderer {
       playerState: state === 'PLAYING' ? 'PLAYING' : state === 'PAUSED_PLAYBACK' ? 'PAUSED' : state === 'TRANSITIONING' ? 'BUFFERING' : 'IDLE',
       currentTime: seconds(tag(pos, 'RelTime')) ?? this.status.currentTime,
       duration: seconds(tag(pos, 'TrackDuration')) || this.status.duration,
+      idleReason: tag(info, 'CurrentTransportStatus') === 'ERROR_OCCURRED' ? 'ERROR' : undefined,
     };
     if (this.device.renderingControl) {
       const v = await soap(this.device.renderingControl, RC, 'GetVolume', { InstanceID: 0, Channel: 'Master' }).catch(() => '');

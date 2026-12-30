@@ -517,7 +517,7 @@ export default function Anime() {
       title="Anime"
       hero={(size) => (featured ? <Hero item={featured} size={size} eyebrow="This season" /> : seasonal.isLoading ? <HeroSkeleton size={size} /> : null)}
       sections={{
-        continue: <ContinueRail type="anime" page="anime" />,
+        continue: <ContinueRail type="anime" />,
         upnext: <UpNextRail type="anime" />,
         latest: <LatestEpisodesRail />,
         schedule: <Schedule />,

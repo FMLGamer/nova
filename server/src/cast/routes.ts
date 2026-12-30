@@ -39,6 +39,8 @@ interface CastSession {
   subtitle: CastSubtitle | null;
   error: string | null;
   ended: boolean;
+  /** Where the TV fetches the stream from. */
+  base: string | null;
 }
 
 const sessions = new Map<string, CastSession>();
@@ -50,7 +52,7 @@ let lanPort = 0;
 
 /** Where a TV on the network can fetch cast streams from this machine. */
 async function lanBase(device: CastDevice): Promise<string> {
-  let ip = addressFacing(device.host);
+  let ip = await addressFacing(device.host);
   if (!ip) {
     // Not on the TV's subnet (e.g. a server in a container): the TV has to come in the front door.
     if (config.publicUrl) return config.publicUrl.replace(/\/+$/, '');
@@ -181,6 +183,7 @@ function ownSession(req: Request): CastSession {
 async function connectDevice(s: CastSession, base: string): Promise<void> {
   const d = s.device!;
   const m = s.media;
+  s.base = base;
   if (d.kind === 'chromecast') {
     // Keep the TV's media app open when only the stream changes (a seek far ahead).
     const open = s.controller instanceof Chromecast && !s.controller.closed ? s.controller : null;
@@ -260,6 +263,7 @@ castRouter.post(
       subtitle: body.subtitle,
       error: null,
       ended: false,
+      base: null,
     };
     sessions.set(s.id, s);
     try {
@@ -288,16 +292,19 @@ castRouter.get(
     if (c?.poll) await c.poll().catch(() => undefined);
     const offset = s.media.direct ? 0 : (s.media.firstPts ?? s.media.start);
     s.media.lastAccess = Date.now();
+    const tvFailed = c?.status.idleReason === 'ERROR' && !s.media.error
+      ? `The TV could not play the stream${s.base ? ` from ${s.base}` : ''}. Check that the TV and this ${config.mode === 'desktop' ? 'device' : 'server'} are on the same network and that nothing (a firewall, a guest network) keeps the TV from reaching it.`
+      : null;
     res.json({
       device: s.device ? { name: s.device.name, kind: s.device.kind } : null,
-      state: s.error ? 'error' : (c?.status.playerState ?? 'IDLE'),
+      state: s.error || tvFailed ? 'error' : (c?.status.playerState ?? 'IDLE'),
       idleReason: c?.status.idleReason ?? null,
       position: offset + (c?.status.currentTime ?? 0),
       duration: s.media.duration,
       produced: s.media.produced,
       volume: c?.status.volume ?? 1,
       muted: c?.status.muted ?? false,
-      error: s.error ?? s.media.error,
+      error: s.error ?? s.media.error ?? tvFailed,
     });
   }),
 );

@@ -198,9 +198,9 @@ export async function resolveRelease(release: Release, context: MediaContext): P
     { type: stremioTypeFor(context), id: context.mediaId, token: release.resolve, nova: context },
     45_000,
   );
-  if (res.magnet) return { magnet: res.magnet, torrent: null, url: null, headers: null };
+  if (res.magnet?.startsWith('magnet:')) return { magnet: res.magnet, torrent: null, url: null, headers: null };
   if (res.torrent) return { magnet: null, torrent: Buffer.from(res.torrent, 'base64'), url: null, headers: null };
-  if (res.url) return { magnet: null, torrent: null, url: res.url, headers: res.headers ?? null };
+  if (res.url && /^https?:\/\//i.test(res.url)) return { magnet: null, torrent: null, url: res.url, headers: res.headers ?? null };
   throw new Error('The source plugin could not resolve this release');
 }
 

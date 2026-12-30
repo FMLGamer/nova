@@ -20,9 +20,11 @@ const targetSchema = z.object({
   src: z.string().max(2000),
 });
 
+const stateSchema = z.object({ playing: z.boolean(), position: z.number().min(0), rate: z.number().min(0.25).max(4) });
+
 roomsRouter.post('/', (req, res) => {
-  const { target } = parse(z.object({ target: targetSchema }), req.body);
-  res.status(201).json(createRoom(req.account!.id, target));
+  const { target, state } = parse(z.object({ target: targetSchema, state: stateSchema.optional() }), req.body);
+  res.status(201).json(createRoom(req.account!.id, target, state));
 });
 
 roomsRouter.get('/:code', (req, res) => {

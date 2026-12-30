@@ -8,7 +8,7 @@ import { HttpError, parse } from '../lib/http.js';
 import { openSse } from '../lib/sse.js';
 import { getAccountSettings } from '../services/entitlements.js';
 import { getPreferences } from '../services/profiles.js';
-import { chat, deleteProvider, listProviders, saveProvider, type ChatMessage, type ProviderKind } from '../services/assistant/providers.js';
+import { assertProviderAddress, chat, deleteProvider, listProviders, saveProvider, type ChatMessage, type ProviderKind } from '../services/assistant/providers.js';
 import { applyPlan, BUILTIN_TOOLS, pluginTools, runTool, undo, type ToolContext } from '../services/assistant/tools.js';
 
 export const assistantRouter = Router();
@@ -35,13 +35,16 @@ const providerSchema = z.object({
   shared: z.boolean().default(false),
 });
 
-assistantRouter.post('/providers', (req, res) => {
-  const b = parse(providerSchema, req.body);
-  if (b.shared && req.account!.is_admin !== 1) throw new HttpError(403, 'Only admins can add shared providers');
-  res.json({
-    provider: saveProvider({ ...b, kind: b.kind as ProviderKind, accountId: b.shared ? null : req.account!.id }),
-  });
-});
+assistantRouter.post(
+  '/providers',
+  asyncHandler(async (req, res) => {
+    const b = parse(providerSchema, req.body);
+    if (b.shared && req.account!.is_admin !== 1) throw new HttpError(403, 'Only admins can add shared providers');
+    const accountId = b.shared ? null : req.account!.id;
+    await assertProviderAddress(b.kind as ProviderKind, b.baseUrl, accountId);
+    res.json({ provider: saveProvider({ ...b, kind: b.kind as ProviderKind, accountId }) });
+  }),
+);
 
 assistantRouter.delete('/providers/:id', (req, res) => {
   const shared = db.prepare('SELECT account_id FROM assistant_providers WHERE id = ?').get(req.params.id) as { account_id: string | null } | undefined;
@@ -84,7 +87,7 @@ const askSchema = z.object({
   providerId: z.string().min(1),
   message: z.string().min(1).max(8000),
   context: z
-    .object({ kind: z.string().max(40), id: z.string().max(200).nullish(), label: z.string().max(300).nullish(), data: z.record(z.unknown()).nullish() })
+    .object({ kind: z.string().max(40), id: z.string().max(200).nullish(), label: z.string().max(300).nullish(), data: z.record(z.string(), z.unknown()).nullish() })
     .nullish(),
 });
 

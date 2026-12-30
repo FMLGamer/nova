@@ -47,10 +47,41 @@ export function lanAddresses(): { address: string; netmask: string }[] {
 const toInt = (ip: string) => ip.split('.').reduce((n, p) => (n << 8) + Number(p), 0) >>> 0;
 
 /** The local address on the same subnet as `peer` (what the device must use to reach us), if any. */
-export function addressFacing(peer: string): string | null {
+export async function addressFacing(peer: string): Promise<string | null> {
   const p = toInt(peer);
-  const same = lanAddresses().find((a) => ((toInt(a.address) & toInt(a.netmask)) >>> 0) === ((p & toInt(a.netmask)) >>> 0));
-  return same?.address ?? null;
+  const list = lanAddresses();
+  const same = list.find((a) => ((toInt(a.address) & toInt(a.netmask)) >>> 0) === ((p & toInt(a.netmask)) >>> 0));
+  if (same) return same.address;
+  // Newer Android won't list network interfaces: ask the system which of its addresses it uses for the TV.
+  return list.length ? null : localAddressFor(peer);
+}
+
+/** The source address of a (never sent) UDP packet to `peer`: the OS's route choice, no interface list needed. */
+function localAddressFor(peer: string): Promise<string | null> {
+  return new Promise((resolve) => {
+    const s = dgram.createSocket('udp4');
+    const done = (ip: string | null) => {
+      try {
+        s.close();
+      } catch {
+        /* never opened */
+      }
+      resolve(ip);
+    };
+    s.on('error', () => done(null));
+    try {
+      s.connect(9, peer, () => {
+        try {
+          const ip = s.address().address;
+          done(ip && ip !== '0.0.0.0' && !ip.startsWith('127.') ? ip : null);
+        } catch {
+          done(null);
+        }
+      });
+    } catch {
+      done(null);
+    }
+  });
 }
 
 // ---------------------------------------------------------------- mDNS (Chromecast)

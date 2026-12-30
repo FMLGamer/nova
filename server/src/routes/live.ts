@@ -7,6 +7,8 @@ import { config } from '../config.js';
 import { asyncHandler } from '../lib/async.js';
 import { signToken, verifyToken } from '../lib/crypto.js';
 import { HttpError, parse } from '../lib/http.js';
+import { fetchPublic, isPublicUrl } from '../lib/netguard.js';
+import { ffUrlInput } from '../streaming/source.js';
 import { getAccountSettings } from '../services/entitlements.js';
 import {
   addDirectoryChannels,
@@ -40,8 +42,12 @@ liveRouter.use(requireAuth, (req, _res, next) => {
   next();
 });
 
-function playable(url: string, headers?: Record<string, string>): { url: string; type: 'hls' | 'mpegts'; remux: string; transcode: string } {
-  const token = signToken({ u: url, h: headers }, 12 * 3600);
+/**
+ * `pub`: the stream came from somewhere public (the iptv-org directory, a playlist on the internet), so neither it nor
+ * anything its playlists point to may lead into the server's own network.
+ */
+function playable(url: string, headers?: Record<string, string>, pub = false): { url: string; type: 'hls' | 'mpegts'; remux: string; transcode: string } {
+  const token = signToken({ u: url, h: headers, ...(pub ? { pub: 1 } : {}) }, 12 * 3600);
   const isTs = /\.(ts|mpg|mpeg)(\?|$)|\/auto\/v\d/i.test(url);
   return {
     url: `/live/p/${token}`,
@@ -122,7 +128,7 @@ liveRouter.get('/sources', requireAdmin, (_req, res) => {
 const sourceSchema = z.object({
   kind: z.enum(['m3u', 'xtream', 'hdhomerun', 'stalker', 'plugin']),
   name: z.string().min(1).max(80),
-  config: z.record(z.string().max(2000)),
+  config: z.record(z.string(), z.string().max(2000)),
   epgUrl: z.string().url().max(2000).nullish(),
 });
 
@@ -176,7 +182,7 @@ liveRouter.get(
     if (!by) throw new HttpError(400, 'Unknown list');
     const entries = await iptvBrowse(by, req.params.code);
     res.json({
-      channels: entries.map((e) => ({ ...e, preview: playable(e.url) })),
+      channels: entries.map((e) => ({ ...e, preview: playable(e.url, undefined, true) })),
     });
   }),
 );
@@ -221,6 +227,7 @@ liveProxyRouter.use(requireAuth);
 interface LiveClaims extends Record<string, unknown> {
   u: string;
   h?: Record<string, string>;
+  pub?: 1;
 }
 
 function claims(req: Request): LiveClaims {
@@ -229,8 +236,14 @@ function claims(req: Request): LiveClaims {
   return c;
 }
 
-function rewritePlaylist(text: string, base: string, headers: Record<string, string> | undefined): string {
-  const wrap = (uri: string) => `/live/p/${signToken({ u: new URL(uri, base).toString(), h: headers }, 12 * 3600)}`;
+/** Whether requests for this stream must stay on the internet (a shared server; the apps fetch for their own user). */
+async function mustBePublic(c: LiveClaims): Promise<boolean> {
+  if (config.mode !== 'server') return false;
+  return c.pub === 1 || isPublicUrl(c.u);
+}
+
+function rewritePlaylist(text: string, base: string, headers: Record<string, string> | undefined, pub: boolean): string {
+  const wrap = (uri: string) => `/live/p/${signToken({ u: new URL(uri, base).toString(), h: headers, ...(pub ? { pub: 1 } : {}) }, 12 * 3600)}`;
   return text
     .split('\n')
     .map((line) => {
@@ -250,7 +263,9 @@ liveProxyRouter.get(
     if (req.headers.range) headers.Range = req.headers.range;
     const ctrl = new AbortController();
     req.on('close', () => ctrl.abort());
-    const upstream = await fetch(c.u, { headers, signal: ctrl.signal, redirect: 'follow' }).catch(() => null);
+    const pub = await mustBePublic(c);
+    const init = { headers, signal: ctrl.signal };
+    const upstream = await (pub ? fetchPublic(c.u, init) : fetch(c.u, { ...init, redirect: 'follow' })).catch(() => null);
     if (!upstream || (!upstream.ok && upstream.status !== 206)) {
       res.status(502).json({ error: 'Channel unavailable' });
       return;
@@ -258,11 +273,15 @@ liveProxyRouter.get(
     const type = upstream.headers.get('content-type') ?? '';
     const looksPlaylist = /mpegurl|m3u/i.test(type) || /\.m3u8?(\?|$)/i.test(new URL(upstream.url || c.u).pathname);
     if (looksPlaylist) {
+      if (Number(upstream.headers.get('content-length')) > 8_000_000) {
+        res.status(502).json({ error: 'Not a playlist' });
+        return;
+      }
       const text = await upstream.text();
-      if (text.trimStart().startsWith('#EXTM3U')) {
+      if (text.length <= 8_000_000 && text.trimStart().startsWith('#EXTM3U')) {
         res.setHeader('Content-Type', 'application/vnd.apple.mpegurl');
         res.setHeader('Cache-Control', 'no-store');
-        res.send(rewritePlaylist(text, upstream.url || c.u, c.h));
+        res.send(rewritePlaylist(text, upstream.url || c.u, c.h, pub));
         return;
       }
       res.status(502).json({ error: 'Not a playlist' });
@@ -284,14 +303,12 @@ liveProxyRouter.get(
   }),
 );
 
-function ffmpegLive(req: Request, res: Response, url: string, headers: Record<string, string> | undefined, transcode: boolean): void {
-  const h = headers ? ['-headers', Object.entries(headers).map(([k, v]) => `${k}: ${v}\r\n`).join('')] : [];
+async function ffmpegLive(req: Request, res: Response, c: LiveClaims, transcode: boolean): Promise<void> {
+  if (config.mode === 'server' && c.pub === 1 && !(await isPublicUrl(c.u))) throw new HttpError(502, 'Channel unavailable');
   const video = transcode ? ['-c:v', 'libx264', '-preset', 'veryfast', '-tune', 'zerolatency', '-crf', '23', '-vf', "scale=-2:'min(720,ih)'"] : ['-c:v', 'copy'];
   const ff = spawn(config.ffmpegPath, [
     '-loglevel', 'error',
-    '-fflags', '+genpts',
-    ...h,
-    '-i', url,
+    ...ffUrlInput(c.u, c.h ?? null, ['-fflags', '+genpts']),
     '-map', '0:v:0?',
     '-map', '0:a:0?',
     ...video,
@@ -312,20 +329,25 @@ function ffmpegLive(req: Request, res: Response, url: string, headers: Record<st
 }
 
 // MPEG-TS (HDHomeRun, Xtream .ts) -> fragmented MP4 for browsers without MSE TS support.
-liveProxyRouter.get('/remux/:token', (req, res) => {
-  const c = claims(req);
-  ffmpegLive(req, res, c.u, c.h, false);
-});
+liveProxyRouter.get(
+  '/remux/:token',
+  asyncHandler(async (req, res) => {
+    await ffmpegLive(req, res, claims(req), false);
+  }),
+);
 
 // MPEG-2 broadcast video (ATSC/DVB tuners) needs a real transcode.
 let liveTranscodes = 0;
-liveProxyRouter.get('/transcode/:token', (req, res) => {
-  if (!getAccountSettings(req.account!.id, req.account!.is_admin === 1).transcodingEnabled) {
-    throw new HttpError(403, 'Transcoding is not enabled for this account');
-  }
-  if (liveTranscodes >= config.maxTranscodes) throw new HttpError(503, 'The server is already transcoding');
-  liveTranscodes++;
-  req.on('close', () => (liveTranscodes = Math.max(0, liveTranscodes - 1)));
-  const c = claims(req);
-  ffmpegLive(req, res, c.u, c.h, true);
-});
+liveProxyRouter.get(
+  '/transcode/:token',
+  asyncHandler(async (req, res) => {
+    if (!getAccountSettings(req.account!.id, req.account!.is_admin === 1).transcodingEnabled) {
+      throw new HttpError(403, 'Transcoding is not enabled for this account');
+    }
+    if (liveTranscodes >= config.maxTranscodes) throw new HttpError(503, 'The server is already transcoding');
+    const c = claims(req);
+    liveTranscodes++;
+    req.on('close', () => (liveTranscodes = Math.max(0, liveTranscodes - 1)));
+    await ffmpegLive(req, res, c, true);
+  }),
+);

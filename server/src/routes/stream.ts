@@ -59,7 +59,9 @@ function sourceFor(req: Request): StreamCtx {
 }
 
 function viewer(req: Request, _res: Response, next: NextFunction): void {
-  if (req.query.it === internalToken && (req.ip === '127.0.0.1' || req.ip === '::1' || req.ip === '::ffff:127.0.0.1')) {
+  // The socket's own address: req.ip follows X-Forwarded-For, which a client can write itself.
+  const peer = req.socket.remoteAddress;
+  if (req.query.it === internalToken && (peer === '127.0.0.1' || peer === '::1' || peer === '::ffff:127.0.0.1')) {
     next();
     return;
   }
@@ -418,12 +420,90 @@ streamRouter.get('/x/:token/:filename', (req, res) => {
   });
 });
 
+// ---------------------------------------------------------------- seek-bar previews
+
+const thumbs = new Map<string, Buffer>();
+let activeThumbs = 0;
+
+/** One small JPEG of the frame at ?t= (the keyframe there: fast, and close enough for a preview). */
+function thumbnail(req: Request, res: Response, ctx: StreamCtx): void {
+  const at = Math.max(0, Math.round(Number(req.query.t) || 0));
+  const key = `${ctx.src.key}:${at}`;
+  const send = (jpg: Buffer) => {
+    res.setHeader('Content-Type', 'image/jpeg');
+    res.setHeader('Cache-Control', 'private, max-age=86400');
+    res.end(jpg);
+  };
+  const hit = thumbs.get(key);
+  if (hit) return send(hit);
+  if (activeThumbs >= 4) {
+    res.status(503).setHeader('Retry-After', '1').end();
+    return;
+  }
+  activeThumbs++;
+  // Never a pipe: that would mean reading the file from the start.
+  const input = seekableInput(ctx, Math.max(at, 0.5));
+  const ff = spawn(config.ffmpegPath, [
+    '-loglevel', 'error',
+    '-noaccurate_seek',
+    '-skip_frame', 'nokey',
+    ...input.args,
+    '-map', '0:v:0',
+    '-frames:v', '1',
+    '-an', '-sn', '-dn',
+    '-vf', 'scale=320:-2',
+    '-q:v', '6',
+    '-f', 'image2pipe',
+    '-c:v', 'mjpeg',
+    'pipe:1',
+  ]);
+  const chunks: Buffer[] = [];
+  let stderr = '';
+  let done = false;
+  const finish = () => {
+    if (done) return;
+    done = true;
+    activeThumbs--;
+    clearTimeout(timer);
+    try {
+      ff.kill('SIGKILL');
+    } catch {
+      /* already gone */
+    }
+  };
+  const timer = setTimeout(finish, 15_000);
+  ff.stdout.on('data', (d: Buffer) => chunks.push(d));
+  ff.stderr.on('data', (d: Buffer) => {
+    if (stderr.length < 2000) stderr += d.toString();
+  });
+  ff.on('error', () => {
+    finish();
+    if (!res.headersSent) res.status(501).json({ error: 'Previews are not available on this server' });
+  });
+  ff.on('close', () => {
+    const timedOut = done;
+    finish();
+    if (res.headersSent || res.destroyed) return;
+    const jpg = Buffer.concat(chunks);
+    if (jpg.length) {
+      thumbs.set(key, jpg);
+      if (thumbs.size > 400) thumbs.delete(thumbs.keys().next().value!);
+      return send(jpg);
+    }
+    // An ffmpeg without the decoders or the JPEG encoder (Nova for Android's) can't make previews at all.
+    if (/no decoder found|Decoder \(.*\) not found|Unknown encoder|Encoder not found|No such filter/i.test(stderr)) res.status(501).json({ error: 'Previews are not available on this server' });
+    else res.status(timedOut ? 504 : 404).end();
+  });
+  res.on('close', finish);
+}
+
 // ---------------------------------------------------------------- routes
 
 streamRouter.use(viewer);
 
 for (const prefix of ['/:kind(t)/:a/:b', '/:kind(l|u)/:a']) {
   streamRouter.get(prefix, (req, res) => serveRange(req, res, sourceFor(req).src));
+  streamRouter.get(`${prefix}/thumb`, (req, res) => thumbnail(req, res, sourceFor(req)));
   streamRouter.get(`${prefix}/audio`, (req, res, next) => audioFix(req, res, sourceFor(req)).catch(next));
   streamRouter.get(`${prefix}/transcode`, (req, res) => transcode(req, res, sourceFor(req)));
   streamRouter.get(`${prefix}/subtitle/:track`, (req, res) => subtitle(req, res, sourceFor(req)));

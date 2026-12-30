@@ -77,12 +77,17 @@ const PARALLEL = 2;
 let running = 0;
 const turns: (() => void)[] = [];
 async function myTurn(): Promise<void> {
-  if (running >= PARALLEL) await new Promise<void>((r) => turns.push(r));
-  running++;
+  if (running < PARALLEL) {
+    running++;
+    return;
+  }
+  // A finished download hands its slot straight to the next in line, so a newcomer can't take it in between.
+  await new Promise<void>((r) => turns.push(r));
 }
 function nextTurn(): void {
-  running--;
-  turns.shift()?.();
+  const next = turns.shift();
+  if (next) next();
+  else running--;
 }
 
 interface OfflineState {

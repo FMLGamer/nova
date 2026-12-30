@@ -5,6 +5,7 @@ export interface AccountRow {
   is_admin: number;
   invite_id: string | null;
   created_at: string;
+  session_epoch: number;
 }
 
 export interface ProfileRow {

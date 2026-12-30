@@ -1,10 +1,11 @@
+import crypto from 'node:crypto';
 import { Router, type Request, type Response } from 'express';
 import { z } from 'zod';
 import { db } from '../db/index.js';
 import { COOKIE_NAME, config } from '../config.js';
 import { HttpError, parse } from '../lib/http.js';
 import { hashPassword, verifyPassword } from '../auth/password.js';
-import { signSession } from '../auth/tokens.js';
+import { signSession, verifySession } from '../auth/tokens.js';
 import { requireAuth } from '../auth/middleware.js';
 import {
   accountToDTO,
@@ -98,11 +99,43 @@ authRouter.post('/register', credentialLimit, (req, res) => {
 authRouter.post('/login', credentialLimit, (req, res) => {
   const { username, password, remember } = parse(loginSchema, req.body);
   const account = getAccountByUsername(username);
-  if (!account || !verifyPassword(password, account.password_hash)) {
+  // Unknown names cost the same hashing time, so timing doesn't tell which usernames exist.
+  const ok = verifyPassword(password, account?.password_hash ?? dummyHash());
+  if (!account || !ok) {
     throw new HttpError(401, 'Incorrect username or password');
   }
   setSessionCookie(req, res, account.id, remember ?? false);
   res.json(sessionPayload(account, listProfiles(account.id)));
+});
+
+let dummy: string | null = null;
+const dummyHash = () => (dummy ??= hashPassword(crypto.randomUUID()));
+
+/** This browser's own session, in its own changes: not an API token (a leaked token mustn't take over the account). */
+function ownSession(req: Request): { remember: boolean } {
+  if (req.viaToken) throw new HttpError(403, 'Not with an API token: sign in to Nova');
+  return { remember: verifySession(String(req.cookies?.[COOKIE_NAME] ?? ''))?.long ?? false };
+}
+
+const passwordChangeSchema = z.object({ current: z.string().min(1).max(200), password: passwordSchema });
+
+/** A new password ends every other session; this one continues with a fresh cookie. */
+authRouter.post('/password', credentialLimit, requireAuth, (req, res) => {
+  const { remember } = ownSession(req);
+  const { current, password } = parse(passwordChangeSchema, req.body);
+  const account = req.account!;
+  if (!verifyPassword(current, account.password_hash)) throw new HttpError(400, 'Your current password is not right');
+  db.prepare('UPDATE accounts SET password_hash = ?, session_epoch = session_epoch + 1 WHERE id = ?').run(hashPassword(password), account.id);
+  setSessionCookie(req, res, account.id, remember);
+  res.status(204).end();
+});
+
+/** Signs out every other browser and app on this account (API tokens stay: they're revoked one by one). */
+authRouter.post('/sessions/end', requireAuth, (req, res) => {
+  const { remember } = ownSession(req);
+  db.prepare('UPDATE accounts SET session_epoch = session_epoch + 1 WHERE id = ?').run(req.account!.id);
+  setSessionCookie(req, res, req.account!.id, remember);
+  res.status(204).end();
 });
 
 authRouter.post('/logout', (req, res) => {

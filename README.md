@@ -139,6 +139,7 @@ Back up `/data`. Everything else can be rebuilt.
   Of the sources that fit, the best-seeded one plays; the rest stay one click away.
 - **Playback:**
   - Custom player with Anime4K, CAS and deband shaders, picture-in-picture, screenshots and a sleep timer.
+  - Previews on the seek bar, and the time played or left (click the time).
   - Keyboard shortcuts you can change (Settings → Playback).
   - Audio formats browsers can't play (E-AC-3, DTS, TrueHD) are converted on the fly.
   - Hardware transcoding.
@@ -180,12 +181,13 @@ Back up `/data`. Everything else can be rebuilt.
   spoilers (titles and thumbnails of episodes you haven't seen), hide scores, custom CSS, filler episodes marked, and
   Discord status in the desktop app. Features still being shaped wait under Settings → Beta.
 - **Live TV:** M3U, Xtream, Stalker/Ministra and HDHomeRun inputs, the iptv-org directory and an XMLTV guide.
-- **People:** invite-only accounts, profiles, expiring guest links, and watch rooms with chat.
+- **People:** invite-only accounts (passwords changeable, "sign out everywhere", admin resets), profiles, expiring
+  guest links, and watch rooms with chat.
 - **Watch together between apps:** in the desktop and Android apps (each with its own server), **Together** gives a code
   that friends enter in their own Nova app (menu → Watch together). Everyone plays the title from their own sources;
   play, pause, seeking, the episode, subtitles and audio language stay in step, and anyone can change them. The apps
-  connect to each other directly (WebRTC; public Nostr relays only pass on the encrypted introductions), and the
-  session lasts as long as anyone is in it.
+  talk through a few public Nostr relays (plain outgoing connections, so it works from any network); every message
+  is encrypted with the session code, which the relays never see. The session lasts as long as anyone is in it.
 - **Plugins:**
   - Stremio-compatible manifests, sandboxed with Node's permission model, written with a TypeScript SDK.
   - Plugins can add sources, metadata, media types, UI actions, assistant tools and jobs.

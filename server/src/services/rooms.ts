@@ -1,10 +1,9 @@
 import type { IncomingMessage } from 'node:http';
 import type { Duplex } from 'node:stream';
 import { WebSocketServer, type WebSocket } from 'ws';
-import { COOKIE_NAME } from '../config.js';
+import { COOKIE_NAME, config } from '../config.js';
 import { db } from '../db/index.js';
-import { verifySession } from '../auth/tokens.js';
-import { devAuthAccount } from '../auth/middleware.js';
+import { accountFromSession, devAuthAccount } from '../auth/middleware.js';
 import { randomToken } from '../lib/crypto.js';
 import { HttpError } from '../lib/http.js';
 
@@ -68,14 +67,15 @@ function code(): string {
   return out.slice(0, 6);
 }
 
-export function createRoom(hostAccountId: string, target: RoomTarget): { code: string } {
+/** `state`: where the host is right now, so the room starts there (not paused at the beginning). */
+export function createRoom(hostAccountId: string, target: RoomTarget, state?: { playing: boolean; position: number; rate: number }): { code: string } {
   let c = code();
   while (rooms.has(c)) c = code();
   rooms.set(c, {
     code: c,
     hostAccountId,
     target,
-    state: { playing: false, position: 0, rate: 1, at: Date.now() },
+    state: { playing: state?.playing ?? false, position: state?.position ?? 0, rate: state?.rate ?? 1, at: Date.now() },
     members: new Map(),
     chat: [],
     createdAt: Date.now(),
@@ -126,12 +126,26 @@ function parseCookies(header: string | undefined): Record<string, string> {
 
 const wss = new WebSocketServer({ noServer: true, maxPayload: 64 * 1024 });
 
+function hostOf(origin: string): string | null {
+  try {
+    return new URL(origin).host;
+  } catch {
+    return null;
+  }
+}
+
 /** Handles `GET /ws/rooms/:code` upgrades (session cookie required). */
 export function handleRoomUpgrade(req: IncomingMessage, socket: Duplex, head: Buffer): boolean {
   const m = req.url?.match(/^\/ws\/rooms\/([A-Za-z0-9]{6})(?:\?(.*))?$/);
   if (!m) return false;
-  const claims = verifySession(parseCookies(req.headers.cookie)[COOKIE_NAME] ?? '');
-  const accountId = claims?.sub ?? devAuthAccount()?.id;
+  // Cookies ride along on WebSockets from any page: only this server's own pages may open one.
+  const origin = req.headers.origin;
+  if (config.isProd && origin && hostOf(origin) !== req.headers.host) {
+    socket.write('HTTP/1.1 403 Forbidden\r\n\r\n');
+    socket.destroy();
+    return true;
+  }
+  const accountId = accountFromSession(parseCookies(req.headers.cookie)[COOKIE_NAME])?.id ?? devAuthAccount()?.id;
   const room = rooms.get(m[1]!.toUpperCase());
   if (!accountId || !room) {
     socket.write('HTTP/1.1 401 Unauthorized\r\n\r\n');

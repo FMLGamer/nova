@@ -1,6 +1,7 @@
 import { Router } from 'express';
 import { z } from 'zod';
 import { requireAdmin, requireAuth } from '../auth/middleware.js';
+import { hashPassword } from '../auth/password.js';
 import { asyncHandler } from '../lib/async.js';
 import { HttpError, parse } from '../lib/http.js';
 import { config } from '../config.js';
@@ -109,6 +110,16 @@ adminRouter.patch(
     res.json({ settings: updateAccountSettings(target.id, patch) });
   }),
 );
+
+/** A new password for someone who lost theirs; signs that account out everywhere. */
+adminRouter.post('/accounts/:id/password', (req, res) => {
+  const target = getAccountById(req.params.id);
+  if (!target) throw new HttpError(404, 'Account not found');
+  if (target.id === req.account!.id) throw new HttpError(400, 'Change your own password under Settings → Account');
+  const { password } = parse(z.object({ password: z.string().min(8, 'The password must be at least 8 characters').max(200) }), req.body);
+  db.prepare('UPDATE accounts SET password_hash = ?, session_epoch = session_epoch + 1 WHERE id = ?').run(hashPassword(password), target.id);
+  res.status(204).end();
+});
 
 adminRouter.post(
   '/accounts/:id/cache/flush',

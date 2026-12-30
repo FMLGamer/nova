@@ -581,6 +581,13 @@ const migrations: Migration[] = [
       `);
     },
   },
+  {
+    // Sessions carry this number: changing the password or signing out everywhere raises it, ending older sessions.
+    version: 14,
+    up: (db) => {
+      db.exec('ALTER TABLE accounts ADD COLUMN session_epoch INTEGER NOT NULL DEFAULT 0;');
+    },
+  },
 ];
 
 function migrate(): void {

@@ -3,6 +3,7 @@ import path from 'node:path';
 import { spawn } from 'node:child_process';
 import type { Readable } from 'node:stream';
 import { config } from '../config.js';
+import { ffUrlInput } from '../streaming/source.js';
 
 /**
  * Extracting an embedded subtitle track means demuxing the whole video, which
@@ -111,14 +112,10 @@ export function extractSubtitle(sourceKey: string, track: number, input: Subtitl
   active.set(key, state);
 
   const direct = input.path ?? (config.ffmpegNoTls ? null : input.url) ?? null;
-  const headerArgs =
-    !input.path && direct && input.headers
-      ? ['-headers', Object.entries(input.headers).map(([k, v]) => `${k}: ${v}\r\n`).join('')]
-      : [];
+  const inputArgs = input.path ? ['-i', input.path] : direct ? ffUrlInput(direct, input.headers ?? null) : ['-i', 'pipe:0'];
   const ff = spawn(config.ffmpegPath, [
     '-loglevel', 'error',
-    ...headerArgs,
-    '-i', direct ?? 'pipe:0',
+    ...inputArgs,
     '-map', `0:s:${track}?`,
     '-f', 'webvtt',
     '-flush_packets', '1',

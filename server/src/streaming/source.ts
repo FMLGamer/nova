@@ -95,6 +95,7 @@ export function librarySource(fileId: string): MediaSource | null {
 
 /** A signed token naming a remote URL, so clients never send us arbitrary URLs. */
 export function urlToken(url: string, headers: Record<string, string> | null, name: string, size = 0): string {
+  if (!/^https?:\/\//i.test(url)) throw new Error('This source is not a web address');
   return signToken({ u: url, h: headers ?? undefined, n: name, s: size }, 12 * 60 * 60);
 }
 
@@ -137,13 +138,19 @@ export function resolveSource(kind: string, a: string, b?: string): MediaSource 
   return null;
 }
 
+/**
+ * ffmpeg input args for a remote URL. ffmpeg may only use web protocols for it: a playlist from elsewhere can't make it
+ * open local files (file:, concat:, subfile:...).
+ */
+export function ffUrlInput(url: string, headers: Record<string, string> | null, before: string[] = []): string[] {
+  const h = headers ? ['-headers', Object.entries(headers).map(([k, v]) => `${k}: ${v}\r\n`).join('')] : [];
+  return ['-protocol_whitelist', 'http,https,tcp,tls,crypto', ...h, ...before, '-i', url];
+}
+
 /** ffmpeg input args for a source: direct file/URL when possible, else stdin. */
 export function ffInput(src: MediaSource): { args: string[]; stdin: Readable | null } {
   if (src.diskPath) return { args: ['-i', src.diskPath], stdin: null };
-  if (src.url && !config.ffmpegNoTls) {
-    const h = src.headers ? ['-headers', Object.entries(src.headers).map(([k, v]) => `${k}: ${v}\r\n`).join('')] : [];
-    return { args: [...h, '-i', src.url], stdin: null };
-  }
+  if (src.url && !config.ffmpegNoTls) return { args: ffUrlInput(src.url, src.headers), stdin: null };
   return { args: ['-i', 'pipe:0'], stdin: src.createReadStream() };
 }
 

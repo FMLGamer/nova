@@ -11,7 +11,7 @@ import { offlineUrl } from '../lib/offline';
 import { useDetail, useEpisodes, usePrefs, useSession } from '../lib/queries';
 import { errorText, toast } from '../lib/store';
 import { isLinkedCode, linkedSession, localMediaId, type LinkedTarget } from '../lib/together';
-import type { MediaFile, PlaySource, Release, RoomTarget, SourceSearch } from '../lib/types';
+import type { MediaFile, PlaySource, Release, Room, RoomTarget, SourceSearch } from '../lib/types';
 import { Player, videoCodecPlayable, type Playable } from '../components/player/Player';
 import { SourcePicker } from '../components/player/SourcePicker';
 import { Spinner } from '../components/ui';
@@ -217,7 +217,7 @@ export default function Watch() {
     setPlayable({ src: room.target.src, path: room.target.path, name: room.target.title, mime: 'video/mp4', size: 0, label: 'Room' });
     setPhase('play');
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [roomQ.data]);
+  }, [roomQ.data, mediaId, itemKey]);
   useEffect(() => {
     if (roomQ.error) toast('That room has closed', 'bad');
   }, [roomQ.error]);
@@ -265,7 +265,8 @@ export default function Watch() {
     return i >= 0 ? (items[i + 1] ?? null) : null;
   }, [listQ.data, mediaId]);
   const next = nextEp ?? (nextInList ? { season: null, episode: 0, title: nextInList.title ?? 'Next', still: nextInList.poster, label: `Next in ${listQ.data!.name}` } : null);
-  const keep = { ...(roomCode ? { room: roomCode } : {}), ...(listId ? { list: listId } : {}) };
+  // A server room plays the one title its host prepared: moving on means leaving it (a linked session follows along).
+  const keep = { ...(roomCode && linked ? { room: roomCode } : {}), ...(listId ? { list: listId } : {}) };
 
   // Linked session: follow what the others put on, and tell them when we move on.
   const linkedCode = linked ? roomCode : null;
@@ -357,7 +358,7 @@ export default function Watch() {
   const epLabel = episodeLabel(type, season, episode, true);
 
   return (
-    <div className="fixed inset-0 bg-black">
+    <div data-player-root className="fixed inset-0 bg-black">
       {playable && phase === 'play' && (
         <Player
           key={`${itemKey}:${playable.path}`}
@@ -382,7 +383,10 @@ export default function Watch() {
             setParams(p, { replace: true });
             setWantRoom(false);
           }}
-          onRoomTarget={(t: RoomTarget) => navigate(watchPath({ mediaId: t.mediaId, season: t.season, episode: t.episode }, { room: roomCode ?? '' }), { replace: true })}
+          onRoomTarget={(t: RoomTarget) => {
+            qc.setQueryData<Room>(['room', roomCode], (r) => (r ? { ...r, target: t } : r));
+            navigate(watchPath({ mediaId: t.mediaId, season: t.season, episode: t.episode }, { room: roomCode ?? '' }), { replace: true });
+          }}
           onBack={back}
           onNext={goNext}
           onEpisode={(s, e) => go(s, e)}

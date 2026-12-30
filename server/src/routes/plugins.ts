@@ -97,7 +97,7 @@ adminPluginsRouter.post(
 
 const installSchema = z.object({
   url: z.string().url().max(2000),
-  config: z.record(z.unknown()).optional(),
+  config: z.record(z.string(), z.unknown()).optional(),
 });
 
 adminPluginsRouter.post(
@@ -110,7 +110,7 @@ adminPluginsRouter.post(
   }),
 );
 
-const uploadSchema = z.object({ manifest: z.record(z.unknown()), code: z.string().min(1).max(25 * 1024 * 1024) });
+const uploadSchema = z.object({ manifest: z.record(z.string(), z.unknown()), code: z.string().min(1).max(25 * 1024 * 1024) });
 
 // Used by `nova-plugin dev` (bearer API token) for hot reload on a running server.
 adminPluginsRouter.post('/upload', (req, res) => {
@@ -126,7 +126,7 @@ adminPluginsRouter.post('/:id/approve', (req, res) => {
 const patchSchema = z.object({
   enabled: z.boolean().optional(),
   priority: z.number().int().optional(),
-  config: z.record(z.unknown()).optional(),
+  config: z.record(z.string(), z.unknown()).optional(),
 });
 
 adminPluginsRouter.patch('/:id', (req, res) => {
@@ -333,7 +333,7 @@ pluginsRouter.get(
   }),
 );
 
-const actionSchema = z.object({ action: z.string().min(1), context: z.record(z.unknown()).default({}) });
+const actionSchema = z.object({ action: z.string().min(1), context: z.record(z.string(), z.unknown()).default({}) });
 
 pluginsRouter.post(
   '/:id/action',

@@ -28,7 +28,7 @@ export const PAGES: Record<PageId, PageDef> = {
     heroSize: 'full',
     sections: [
       s('continue', 'Continue watching', 'Pick up where you left off', true),
-      s('upnext', 'Up next', 'The next episode of shows you keep up with'),
+      s('upnext', 'Up next', 'The next episode of shows you keep up with', true),
       s('collections', 'Pinned collections', 'Collections you pinned in your library', true),
       s('live', 'Live TV favourites', "What's on your favourite channels", true),
       s('reading', 'Keep reading', 'Books and comics you started', true),

@@ -299,7 +299,7 @@ const qpSchema = z.object({
   id: z.string().optional(),
   name: z.string().min(1).max(80),
   isDefault: z.boolean().optional(),
-  torrent: z.record(z.unknown()).optional(),
+  torrent: z.record(z.string(), z.unknown()).optional(),
   anime: z.object({ audioLanguages: z.array(z.string()), preferEmbeddedSubs: z.boolean() }).optional(),
 });
 

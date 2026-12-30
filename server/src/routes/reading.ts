@@ -54,7 +54,7 @@ const progressSchema = z.object({
   author: z.string().max(300).nullish(),
   locator: z.string().max(4000).nullish(),
   percent: z.number().min(0).max(1),
-  source: z.record(z.unknown()).nullish(),
+  source: z.record(z.string(), z.unknown()).nullish(),
 });
 
 readingRouter.put('/progress', (req, res) => {

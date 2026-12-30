@@ -51,10 +51,15 @@ export function devAuthAccount(): AccountRow | undefined {
   return devAccount;
 }
 
-export function accountFromRequest(req: Request): AccountRow | undefined {
-  const token = req.cookies?.[COOKIE_NAME] as string | undefined;
+/** The account a session token belongs to, unless it was ended since (password change, signing out everywhere). */
+export function accountFromSession(token: string | undefined): AccountRow | undefined {
   const claims = token ? verifySession(token) : null;
-  return (claims ? getAccountById(claims.sub) : undefined) ?? accountFromBearer(req) ?? devAuthAccount();
+  const account = claims ? getAccountById(claims.sub) : undefined;
+  return account && (account.session_epoch ?? 0) === claims!.ep ? account : undefined;
+}
+
+export function accountFromRequest(req: Request): AccountRow | undefined {
+  return accountFromSession(req.cookies?.[COOKIE_NAME] as string | undefined) ?? accountFromBearer(req) ?? devAuthAccount();
 }
 
 export function guestFromRequest(req: Request): GuestSession | undefined {

@@ -2,6 +2,52 @@
 
 What changed in each Nova release. Each release on GitHub shows its section of this file.
 
+## [2.9.0] - 2026-12-30
+
+### New
+- **Previews on the seek bar**: hovering the timeline shows a picture of that moment above the time. The server cuts
+  out the frame (and keeps it, so going back is instant); downloaded copies, and Nova on a phone, use a second hidden
+  player on the device instead.
+- **Time left**: click the time in the player to switch between time played and time left (−12:34). Nova remembers
+  your choice.
+- **Change your password** under Settings → Account & sharing, and **Sign out everywhere else** for a lost phone or a
+  borrowed computer. A new password signs out every other browser and app on the account. Admins can set a new
+  password for someone who lost theirs (Server → People); that signs them out everywhere too.
+
+### Changed
+- **Up next is its own row on Home**, next to Continue watching, which now only holds what you started. Episodes you
+  haven't started (the next one of a show you keep up with, or of an anime on your Watching list) no longer appear in
+  Continue watching. Turn the row off or move it under Settings → Pages & menus.
+- **Skip without intro data is a small button in the controls**: when Nova doesn't know where an episode's intro or
+  credits are, Skip (which jumps the usual length ahead) sits next to the time, comes and goes with the controls,
+  and no longer covers the picture. Known intros and credits still get the big Skip button.
+- **Watch together between apps works across any networks**: the apps in a session now pass their messages through
+  several public Nostr relays (plain outgoing connections, still encrypted with the session code, which the relays
+  never see) instead of connecting to each other directly, which failed between many home and mobile networks.
+  Sessions now also stay in step when someone joins while the others play.
+- **Fullscreen stays on** when you open the source list, pick another source or move to the next episode.
+
+### Fixed
+- The source list didn't show when opened in fullscreen.
+- Casting to a TV from Nova on an Android phone failed: newer Android doesn't tell apps their network addresses, so
+  Nova couldn't give the TV an address to play from. When a TV itself can't play the stream, Nova now says so (with
+  the address the TV was given) instead of waiting.
+- Joining a watch-together session could start you at your own last position instead of where the others were.
+
+### Security
+- Signing out everywhere and password changes end older sessions (sessions used to stay valid until they expired).
+- A shared server no longer lets anything outside it steer it into its own network: Live TV streams from the internet
+  (and everything their playlists point to, and the channel directory) can't lead to local or cloud-internal
+  addresses, and someone's own assistant provider has to be on the internet (admins can still add one on the network
+  for everyone).
+- ffmpeg only opens web addresses for remote sources, so a playlist or plugin can't make it read local files.
+  Plugins can only hand Nova web addresses and magnet links to play.
+- Requests are limited to 1 MB except where bigger ones are expected (history imports, .torrent files, subtitles,
+  channel lists, plugin uploads), and rejected before anything else is done with them.
+- Watch-room connections are only accepted from this server's own pages, and usernames can no longer be guessed from
+  how long a sign-in takes.
+- Updated dependencies with known vulnerabilities (zod 4, express, body-parser, compression, DOMPurify and others).
+
 ## [2.8.0] - 2026-12-11
 
 ### New

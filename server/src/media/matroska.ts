@@ -810,7 +810,8 @@ export async function extractTrack(reader: ByteReader, info: MkvInfo, track: Mkv
             else if (g.id === ID.BlockDuration) durTicks = uint(await data(w, g));
           }
         }
-        if (blockHeader) {
+        // A text subtitle block is never megabytes: a file saying so is broken (or made to exhaust memory).
+        if (blockHeader && blockHeader.size <= 4 << 20) {
           const head = await w.bytes(blockHeader.dataStart, Math.min(12, blockHeader.size));
           const bt = blockTrack(head);
           if (bt && bt.track === track.number && (head[bt.headerLen - 1]! & 0x06) === 0) {

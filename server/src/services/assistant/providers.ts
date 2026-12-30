@@ -2,6 +2,7 @@ import { config } from '../../config.js';
 import { db } from '../../db/index.js';
 import { newId, seal, unseal } from '../../lib/crypto.js';
 import { HttpError } from '../../lib/http.js';
+import { assertPublicUrl } from '../../lib/netguard.js';
 
 export type ProviderKind = 'openai' | 'anthropic' | 'gemini' | 'deepseek' | 'ollama' | 'openai-compatible';
 
@@ -214,8 +215,22 @@ async function anthropicChat(r: Row, messages: ChatMessage[], tools: ToolSpec[])
   };
 }
 
+/**
+ * On a shared server only admins may point the server at addresses inside its own network (their LAN model, say);
+ * anyone else's own provider has to be on the internet.
+ */
+export async function assertProviderAddress(kind: ProviderKind, baseUrl: string | null | undefined, accountId: string | null): Promise<void> {
+  if (config.mode !== 'server' || accountId === null) return;
+  const owner = db.prepare('SELECT is_admin FROM accounts WHERE id = ?').get(accountId) as { is_admin: number } | undefined;
+  if (owner?.is_admin === 1) return;
+  await assertPublicUrl(baseUrl || DEFAULT_BASE[kind]).catch(() => {
+    throw new HttpError(400, 'Your own assistant provider needs an address on the internet. Ask an admin to add one on your network for everyone.');
+  });
+}
+
 export async function chat(providerId: string, accountId: string, messages: ChatMessage[], tools: ToolSpec[]): Promise<ChatResult> {
   const r = resolve(providerId, accountId);
+  await assertProviderAddress(r.kind, r.base_url, r.account_id);
   return r.kind === 'anthropic' ? anthropicChat(r, messages, tools) : openaiChat(r, messages, tools);
 }
 

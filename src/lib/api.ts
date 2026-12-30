@@ -89,6 +89,8 @@ export const api = {
     register: (username: string, password: string, inviteCode: string, remember: boolean) =>
       post<T.Session>('/api/auth/register', { username, password, inviteCode, remember }),
     logout: () => post<void>('/api/auth/logout'),
+    changePassword: (current: string, password: string) => post<void>('/api/auth/password', { current, password }),
+    endOtherSessions: () => post<void>('/api/auth/sessions/end'),
   },
 
   profiles: {
@@ -316,6 +318,7 @@ export const api = {
     updateAccount: (id: string, b: Partial<T.AccountSettings>) =>
       patch<{ settings: T.AccountSettings }>(`/api/admin/accounts/${id}`, b).then((r) => r.settings),
     deleteAccount: (id: string) => del(`/api/admin/accounts/${id}`),
+    setPassword: (id: string, password: string) => post<void>(`/api/admin/accounts/${id}/password`, { password }),
     flushAccount: (id: string) => post<{ flushed: number }>(`/api/admin/accounts/${id}/cache/flush`),
     flushAll: () => post<{ flushed: number }>('/api/admin/cache/flush'),
     backups: () => get<{ backups: T.BackupInfo[]; keep: number; hourUtc: number }>('/api/admin/backups'),
@@ -388,7 +391,8 @@ export const api = {
   },
 
   rooms: {
-    create: (target: T.RoomTarget) => post<{ code: string }>('/api/rooms', { target }).then((r) => r.code),
+    create: (target: T.RoomTarget, state?: { playing: boolean; position: number; rate: number }) =>
+      post<{ code: string }>('/api/rooms', { target, state }).then((r) => r.code),
     get: (code: string) => get<{ room: T.Room }>(`/api/rooms/${code}`).then((r) => r.room),
   },
 

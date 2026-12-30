@@ -50,6 +50,7 @@ import { useLinkedRoom, useRoom } from './room';
 import { isLinkedCode, linkedSession, newLinkedCode, type LinkedSettings } from '../../lib/together';
 import { cueStyle, cuesAt, useSubtitleTrack, type SubtitleSource } from './subtitles';
 import { CastDevices, CastRemote, type ActiveCast, type CastPick } from './Cast';
+import { SeekPreview } from './SeekPreview';
 import { eventKey, shortcutMap } from './shortcuts';
 import { browserCast, castApi, type CastSubtitle } from '../../lib/cast';
 
@@ -328,6 +329,7 @@ export function Player(p: PlayerProps) {
   const [videoDuration, setVideoDuration] = useState(0);
   const [buffered, setBuffered] = useState(0);
   const [volume, setVolume] = useState(() => Number(localStorage.getItem('nova.volume') ?? 1));
+  const [showRemaining, setShowRemaining] = useState(() => localStorage.getItem('nova.timeRemaining') === '1');
   const [muted, setMuted] = useState(false);
   const [rate, setRate] = useState(prefs?.ui.playbackSpeed ?? 1);
   const [fullscreen, setFullscreen] = useState(false);
@@ -552,9 +554,10 @@ export function Player(p: PlayerProps) {
     localStorage.setItem('nova.volume', String(v.volume));
   };
 
+  // The page around the player goes fullscreen: its source picker shows on top, and the next episode (a new player) stays fullscreen.
   const toggleFullscreen = () => {
     if (document.fullscreenElement) document.exitFullscreen().catch(() => undefined);
-    else box.current?.requestFullscreen().catch(() => undefined);
+    else (box.current?.closest<HTMLElement>('[data-player-root]') ?? box.current)?.requestFullscreen().catch(() => undefined);
   };
 
   // Mouse: click toggles play, double-click toggles fullscreen (the first click of a double is
@@ -681,7 +684,9 @@ export function Player(p: PlayerProps) {
   const guessEd = guessing && !ed && duration - time < 360 && duration - time > 40;
   const skipTarget = inOp ? op!.end + 0.2 : inEd ? ed!.end + 0.2 : Math.min(duration - 1, time + jump);
   const skipLabel = inOp || guessOp ? 'Skip intro' : 'Skip credits';
-  const skipVisible = (inOp && (time < op!.start + 5 || chrome)) || (inEd && !p.next && (time < ed!.start + 5 || chrome)) || ((guessOp || guessEd) && chrome);
+  // The big button is for known intros and credits only; a guess is a small chip in the controls (#74).
+  const skipVisible = (inOp && (time < op!.start + 5 || chrome)) || (inEd && !p.next && (time < ed!.start + 5 || chrome));
+  const skipGuess = (guessOp || guessEd) && !inOp && !inEd;
   const autoSkipped = useRef<string | null>(null);
   useEffect(() => {
     if (inOp && prefs?.ui.skipIntroAutomatically && autoSkipped.current !== `op:${p.itemKey}`) {
@@ -945,19 +950,23 @@ export function Player(p: PlayerProps) {
       toast("Watch together needs a source the server streams; this one plays from your computer", 'bad');
       return;
     }
+    const v = videoRef.current;
     api.rooms
-      .create({
-        mediaId: p.mediaId,
-        mediaType: p.mediaType,
-        itemKey: p.itemKey,
-        title: p.title,
-        poster: p.detail?.poster ?? null,
-        backdrop: p.detail?.backdrop ?? null,
-        season: p.season,
-        episode: p.episode,
-        path: playable.path,
-        src: playable.src,
-      })
+      .create(
+        {
+          mediaId: p.mediaId,
+          mediaType: p.mediaType,
+          itemKey: p.itemKey,
+          title: p.title,
+          poster: p.detail?.poster ?? null,
+          backdrop: p.detail?.backdrop ?? null,
+          season: p.season,
+          episode: p.episode,
+          path: playable.path,
+          src: playable.src,
+        },
+        v ? { playing: !v.paused, position: timeRef.current, rate: v.playbackRate } : undefined,
+      )
       .then((code) => {
         p.onRoomCreated(code);
         setPanel('room');
@@ -1044,7 +1053,12 @@ export function Player(p: PlayerProps) {
     setVideoDuration(Number.isFinite(v.duration) ? v.duration : 0);
     if (!piped && !resumeApplied.current && p.startAt > 5) {
       const d = Number.isFinite(v.duration) ? v.duration : 0;
-      if (!d || p.startAt < d - 20) v.currentTime = p.startAt;
+      if (!d || p.startAt < d - 20) {
+        v.currentTime = p.startAt;
+        // Before the next render: the session check below compares against it.
+        timeRef.current = p.startAt;
+        setT(p.startAt);
+      }
     }
     resumeApplied.current = true;
     v.play().catch(() => setPlaying(false));
@@ -1370,7 +1384,6 @@ export function Player(p: PlayerProps) {
             className="absolute right-6 bottom-28 z-30 flex items-center gap-2 rounded-xl bg-white px-5 py-3 font-semibold text-black shadow-2xl transition-transform hover:scale-105 sm:right-10"
           >
             <SkipForward className="size-5 fill-current" /> {skipLabel}
-            {!inOp && !inEd && <span className="text-sm font-medium text-black/55">{jump} s</span>}
           </motion.button>
         )}
       </AnimatePresence>
@@ -1485,11 +1498,12 @@ export function Player(p: PlayerProps) {
                 ))}
             </div>
             <div className="pointer-events-none absolute size-3.5 -translate-x-1/2 rounded-full bg-white shadow-lg transition-transform group-hover/seek:scale-110" style={{ left: `${playedPct}%` }} />
-            {hover && (
-              <div className="pointer-events-none absolute -top-8 -translate-x-1/2 rounded-md bg-black/85 px-2 py-0.5 text-xs tabular-nums" style={{ left: `${hover.x}%` }}>
-                {fmtClock(hover.t)}
-              </div>
-            )}
+            <SeekPreview
+              hover={hover && duration > 0 ? hover : null}
+              duration={duration}
+              path={playable.blobUrl || !playable.src ? null : playable.path}
+              localUrl={playable.blobUrl ?? (mode === 'transcode' ? null : playable.path)}
+            />
           </div>
 
           <div className="mt-2 flex items-center gap-1 sm:gap-2">
@@ -1517,9 +1531,25 @@ export function Player(p: PlayerProps) {
                 <input aria-label="Volume" type="range" min={0} max={1} step={0.02} value={muted ? 0 : volume} onChange={(e) => setVol(Number(e.target.value))} className="w-22 accent-white" />
               </div>
             </div>
-            <div className="ml-1 text-sm text-white/80 tabular-nums">
-              {fmtClock(time)} <span className="text-white/45">/ {fmtClock(duration)}</span>
-            </div>
+            <button
+              onClick={() => {
+                localStorage.setItem('nova.timeRemaining', showRemaining ? '0' : '1');
+                setShowRemaining(!showRemaining);
+              }}
+              title={showRemaining ? 'Show time played' : 'Show time left'}
+              className="ml-1 rounded-md px-1 text-sm text-white/80 tabular-nums hover:text-white"
+            >
+              {showRemaining && duration > 0 ? `−${fmtClock(Math.max(0, duration - time))}` : fmtClock(time)} <span className="text-white/45">/ {fmtClock(duration)}</span>
+            </button>
+            {skipGuess && !error && (
+              <button
+                onClick={() => seekTo(skipTarget)}
+                title={`Jumps ${jump} seconds ahead (this episode's ${guessOp ? 'intro' : 'credits'} aren't known)`}
+                className="ml-1 flex items-center gap-1.5 rounded-full px-2.5 py-1 text-xs text-white/70 ring-1 ring-white/20 transition-colors hover:bg-white/10 hover:text-white"
+              >
+                <SkipForward className="size-3.5" /> {skipLabel} <span className="text-white/45 max-sm:hidden">{jump} s</span>
+              </button>
+            )}
             {mode !== 'direct' && !isOffline && <span className="ml-2 rounded bg-white/12 px-1.5 py-0.5 text-[10px] font-semibold tracking-wide text-white/70 uppercase max-sm:hidden">{mode === 'transcode' ? `Transcoding ${height}p` : 'Compat audio'}</span>}
             <div className="flex-1" />
             {p.next && (

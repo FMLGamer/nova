@@ -23,7 +23,7 @@ import { HttpError } from '../lib/http.js';
 import { isFont } from '../media/matroska.js';
 import { followTrack, knownTrack, mkvInfo, trackCovers } from '../services/embeddedSubs.js';
 import { ISO3 } from '../lib/lang.js';
-import { probeTracks, resolveSource, type MediaSource } from '../streaming/source.js';
+import { ffUrlInput, probeTracks, resolveSource, type MediaSource } from '../streaming/source.js';
 
 const SEG = 4;
 /** -copyts keeps the file's own timestamps; this offset keeps them positive in MPEG-TS. */
@@ -292,10 +292,7 @@ export class CastMedia {
     const dur = to !== null ? ['-t', (to - from).toFixed(3)] : [];
     const ss = from > 0 ? ['-ss', from.toFixed(3)] : [];
     if (src.diskPath) return [...ss, ...dur, '-i', src.diskPath];
-    if (src.url && !config.ffmpegNoTls) {
-      const h = src.headers ? ['-headers', Object.entries(src.headers).map(([k, v]) => `${k}: ${v}\r\n`).join('')] : [];
-      return [...h, ...ss, ...dur, '-i', src.url];
-    }
+    if (src.url && !config.ffmpegNoTls) return ffUrlInput(src.url, src.headers, [...ss, ...dur]);
     // Torrents: the loopback stream URL supports byte ranges, so ffmpeg can seek.
     const [kind, a, b] = this.srcRef;
     return [...ss, ...dur, '-i', internalStreamUrl(kind, a, b)];

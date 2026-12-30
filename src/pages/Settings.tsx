@@ -1,5 +1,5 @@
 import { motion } from 'motion/react';
-import { Fragment, useEffect, useState } from 'react';
+import { Fragment, useEffect, useState, type FormEvent } from 'react';
 import { NavLink, useParams } from 'react-router';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Copy, KeyRound, LayoutGrid, Link2, Palette, Play, Plus, Sparkles, Subtitles, Trash2, UserRound, BookOpen, Info, ListChecks, SlidersHorizontal } from 'lucide-react';
@@ -591,6 +591,57 @@ function AssistantSection() {
   );
 }
 
+/** Password and sessions (servers only: the apps sign their owner in by themselves). */
+function SignInGroup() {
+  const [current, setCurrent] = useState('');
+  const [next, setNext] = useState('');
+  const [again, setAgain] = useState('');
+  const [busy, setBusy] = useState(false);
+  const change = async (e: FormEvent) => {
+    e.preventDefault();
+    if (next !== again) return toast("The new passwords don't match", 'bad');
+    setBusy(true);
+    try {
+      await api.auth.changePassword(current, next);
+      setCurrent('');
+      setNext('');
+      setAgain('');
+      toast('Password changed. Your other devices have to sign in again.', 'ok');
+    } catch (err) {
+      toast(errorText(err), 'bad');
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <Group title="Signing in" hint="A new password signs out every other browser and app on this account.">
+      <form onSubmit={change} className="grid gap-2 py-3 sm:max-w-sm">
+        <Input type="password" autoComplete="current-password" placeholder="Current password" aria-label="Current password" value={current} onChange={(e) => setCurrent(e.target.value)} />
+        <Input type="password" autoComplete="new-password" placeholder="New password (8 characters or more)" aria-label="New password" value={next} onChange={(e) => setNext(e.target.value)} />
+        <Input type="password" autoComplete="new-password" placeholder="New password again" aria-label="New password again" value={again} onChange={(e) => setAgain(e.target.value)} />
+        <Button type="submit" variant="white" disabled={busy || !current || next.length < 8 || !again}>
+          Change password
+        </Button>
+      </form>
+      <Row label="Sign out everywhere else" hint="Lost a phone, or signed in on someone else's computer? Every other browser and app has to sign in again; this one stays.">
+        <Button
+          size="sm"
+          onClick={async () => {
+            try {
+              await api.auth.endOtherSessions();
+              toast('Signed out everywhere else', 'ok');
+            } catch (err) {
+              toast(errorText(err), 'bad');
+            }
+          }}
+        >
+          Sign out others
+        </Button>
+      </Row>
+    </Group>
+  );
+}
+
 function AccountSection() {
   const qc = useQueryClient();
   const { data: appConfig } = useAppConfig();
@@ -598,6 +649,7 @@ function AccountSection() {
   const pairings = useQuery({ queryKey: ['engine-pairings'], queryFn: api.system.pairings, enabled: appConfig?.mode === 'desktop' && appConfig.platform !== 'android' });
   return (
     <>
+      {appConfig && appConfig.mode !== 'desktop' && <SignInGroup />}
       {appConfig?.mode === 'desktop' && appConfig.platform !== 'android' && (
         <Group title="Websites streaming through this computer" hint="A Nova website whose server leaves torrents to its viewers can use this app to stream. You approved these.">
           {!pairings.data?.length && <p className="py-3 text-sm text-muted">None yet.</p>}

@@ -14,6 +14,7 @@ import {
   FolderPlus,
   Globe,
   HardDrive,
+  KeyRound,
   Library,
   Lock,
   Plug,
@@ -351,10 +352,12 @@ const ENTITLEMENTS: { key: keyof AccountSettings; label: string }[] = [
 
 function People() {
   const { data: session } = useSession();
+  const { data: appConfig } = useAppConfig();
   const { data } = useQuery({ queryKey: ['admin-overview'], queryFn: api.admin.overview });
   const invites = useQuery({ queryKey: ['invites'], queryFn: api.admin.invites });
   const act = useAct();
   const [note, setNote] = useState('');
+  const [reset, setReset] = useState<{ id: string; password: string } | null>(null);
   const link = (code: string) => `${location.origin}/register?code=${encodeURIComponent(code)}`;
   return (
     <div className="space-y-6">
@@ -408,12 +411,34 @@ function People() {
             <Button size="sm" icon={<RefreshCw className="size-3.5" />} onClick={() => act(() => api.admin.flushAccount(a.id), 'Cache cleared', [['admin-overview']])}>
               Clear cache ({fmtBytes(a.usage.cacheBytes)})
             </Button>
+            {a.id !== session?.account.id && appConfig?.mode === 'server' && (
+              <Button size="sm" icon={<KeyRound className="size-3.5" />} onClick={() => setReset(reset?.id === a.id ? null : { id: a.id, password: '' })}>
+                New password
+              </Button>
+            )}
             {a.id !== session?.account.id && (
               <Button size="sm" variant="danger" icon={<Trash2 className="size-3.5" />} onClick={() => confirm(`Delete ${a.username} and everything they own?`) && act(() => api.admin.deleteAccount(a.id), 'Account deleted', [['admin-overview']])}>
                 Delete
               </Button>
             )}
           </div>
+          {reset?.id === a.id && (
+            <form
+              className="mt-4 flex flex-wrap gap-2"
+              onSubmit={(e) => {
+                e.preventDefault();
+                act(async () => {
+                  await api.admin.setPassword(a.id, reset.password);
+                  setReset(null);
+                }, `New password set: ${a.username} is signed out everywhere`);
+              }}
+            >
+              <Input type="password" autoComplete="new-password" autoFocus placeholder={`New password for ${a.username}`} aria-label="New password" value={reset.password} onChange={(e) => setReset({ id: a.id, password: e.target.value })} className="max-w-xs" />
+              <Button type="submit" variant="white" size="sm" disabled={reset.password.length < 8}>
+                Set
+              </Button>
+            </form>
+          )}
           <div className="mt-4 flex flex-wrap gap-2">
             {ENTITLEMENTS.map((e) => {
               const on = Boolean(a.settings[e.key]);
