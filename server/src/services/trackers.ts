@@ -152,7 +152,7 @@ async function anilistSave(token: string, anilistId: number, patch: TrackPatch):
 
 function malCredentials(): { id: string; secret: string } {
   const id = integration('malClientId');
-  if (!id) throw new HttpError(409, 'MyAnimeList is not set up on this server yet (Server → Advanced → Integrations)');
+  if (!id) throw new HttpError(409, 'MyAnimeList is not set up on this server yet (Settings → Server options → Integrations)');
   return { id, secret: integration('malClientSecret') };
 }
 

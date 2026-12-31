@@ -33,7 +33,7 @@ Nova ships no content sources of its own. Everything that finds or fetches media
      allow it under **System Settings → Privacy & Security → Open Anyway**, or run `xattr -cr /Applications/Nova.app`.
    - **Linux**: `Nova-x.y.z-linux-*.AppImage` (make it executable and run it; it updates itself) or the `.tar.gz`.
 2. Open it.
-3. Go to **Server → Plugins** to add sources.
+3. Go to **Settings → Plugins** to add sources.
 
 The installed and zip versions keep their data in the system's app-data folder (`%APPDATA%\Nova`,
 `~/Library/Application Support/Nova` or `~/.config/Nova`). The portable app keeps it in a `Nova Data` folder next to the `.exe`.
@@ -45,7 +45,7 @@ The Windows installer and the AppImage download new versions in the background a
 The app also works as a local streaming engine for `nova:client` servers. When such a site wants to play a torrent, Nova asks
 you once whether to allow it. Allowed sites are listed under **Settings → Account & sharing**.
 
-Nova's server inside the app listens on `127.0.0.1:11471`; pick another port under **Server → Advanced**.
+Nova's server inside the app listens on `127.0.0.1:11471`; pick another port under **Settings → Server options**.
 
 On Windows with Auto HDR, the app keeps its interface in standard range (Windows otherwise switches it between SDR and
 HDR as videos start and stop); HDR videos and RTX Video HDR still play in HDR. **Settings → Appearance → HDR** lets
@@ -78,7 +78,7 @@ docker logs nova   # prints the generated admin password on first start
 ```
 
 Open http://localhost:3000 and sign in as `admin`. New accounts need an invite code, which you create under
-**Server → People**. To stream torrents on viewers' devices instead, use `ghcr.io/fmlgamer/nova:client`.
+**Settings → People**. To stream torrents on viewers' devices instead, use `ghcr.io/fmlgamer/nova:client`.
 
 `docker-compose.yml`:
 
@@ -99,8 +99,8 @@ volumes: { nova-data: {}, nova-library: {}, nova-cache: {} }
 
 Nothing is required. Movies and shows use Cinemeta (Stremio's open IMDb catalogue) and anime uses AniList and ani.zip,
 so posters, episodes and artwork work without any key. A TMDB key (optional) adds TMDB's trending lists, cast photos and
-recommendations; keys for TMDB, OpenSubtitles and DeepL can be entered under **Server → Overview → Integrations**.
-Plugins are installed and configured under **Server → Plugins**. For subtitles without an account, install the
+recommendations; keys for TMDB, OpenSubtitles and DeepL can be entered under **Settings → Server options → Integrations**.
+Plugins are installed and configured under **Settings → Plugins**. For subtitles without an account, install the
 **OpenSubtitles v3** plugin.
 
 If you prefer declarative config, every setting can also come from the environment, and environment values take
@@ -165,7 +165,7 @@ Back up `/data`. Everything else can be rebuilt.
     where you can read it: a free public-domain edition (Project Gutenberg), your own files, or your plugins.
   - A comic reader (single page, spread or scroll, in either direction) and an EPUB/PDF reader with highlights, notes
     and dyslexia-friendly typefaces.
-  - Point Nova at existing folders of e-books, comics and manga under **Server → Library → Reading folders**; it reads
+  - Point Nova at existing folders of e-books, comics and manga under **Settings → Library → Reading folders**; it reads
     them in place, never changes them, and picks up new files as they appear.
 - **Anime & manga tracking:** connect AniList and/or MyAnimeList per profile (Settings → Anime & manga tracking); with
   both, every change goes to both.

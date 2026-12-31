@@ -266,7 +266,7 @@ function DownloadMenu({ detail, intentSeason, intentEpisode, season }: { detail:
   const saved = offline.entries.some((e) => e.itemKey === itemKey);
   const working = Object.values(offline.jobs).filter((j) => j.itemKey.startsWith(`${detail.id}:`) || j.itemKey === detail.id);
   const onDevice = offlineSupported();
-  // Downloading to the server is opt-in per server (Server → Advanced) on top of the account being allowed to.
+  // Downloading to the server is opt-in per server (Settings → Server options) on top of the account being allowed to.
   const toServerToo = Boolean(session?.settings.downloadsEnabled && session.server?.serverDownloads);
   if (!onDevice && !toServerToo) return null;
 

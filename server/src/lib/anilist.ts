@@ -61,7 +61,7 @@ function release(): void {
 }
 
 /*
- * What used AniList's budget, for Server → Advanced. AniList counts every request (aliases separately) against one
+ * What used AniList's budget, for Settings → Server options. AniList counts every request (aliases separately) against one
  * budget per IP address, signed in or not: a personal token doesn't raise it (checked with one: same counter).
  */
 const LOG_MS = 24 * 3600_000;

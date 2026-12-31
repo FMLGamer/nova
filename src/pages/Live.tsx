@@ -177,7 +177,7 @@ export default function Live() {
   if (!channels.data?.length) {
     return (
       <div className="pt-28">
-        <Empty icon={<Radio />} title="No channels yet" action={session?.account.isAdmin ? <Link to="/admin/live" className="rounded-xl bg-white px-4 py-2 font-semibold text-black">Add a TV source</Link> : undefined}>
+        <Empty icon={<Radio />} title="No channels yet" action={session?.account.isAdmin ? <Link to="/settings/server/live" className="rounded-xl bg-white px-4 py-2 font-semibold text-black">Add a TV source</Link> : undefined}>
           Connect an M3U playlist, Xtream login, HDHomeRun tuner, or pick free channels from the public directory.
         </Empty>
       </div>

@@ -182,7 +182,7 @@ export function requestDownload(input: {
     input.ruleId ?? null,
   );
   if (status === 'pending') {
-    notifyAdmins({ kind: 'download-approval', title: `Download request: ${label}`, body: input.release.title, link: '/admin/downloads' });
+    notifyAdmins({ kind: 'download-approval', title: `Download request: ${label}`, body: input.release.title, link: '/settings/server/downloads' });
   }
   return toDTO(getRow(id)!);
 }

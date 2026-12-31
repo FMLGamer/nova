@@ -1,7 +1,7 @@
 import { motion } from 'motion/react';
 import { useEffect, useRef, useState, type FormEvent } from 'react';
-import { Cast, Loader2, Pause, Play, Plus, RefreshCw, Square, Tv, Volume2, X } from 'lucide-react';
-import { castApi, loadCastSdk, type BrowserCast, type CastDeviceInfo } from '../../lib/cast';
+import { AudioLines, Captions, Cast, Loader2, Pause, Play, Plus, RefreshCw, Square, Tv, Volume2, X } from 'lucide-react';
+import { castApi, loadCastSdk, type BrowserCast, type CastDeviceInfo, type CastSubtitle } from '../../lib/cast';
 import { cls, fmtClock } from '../../lib/format';
 import { useAppConfig, useSession } from '../../lib/queries';
 import { errorText } from '../../lib/store';
@@ -166,12 +166,24 @@ export interface ActiveCast {
   browser?: BrowserCast;
 }
 
+/** Subtitles and audio while casting: picked in the player's own panels, sent to the TV when they change. */
+export interface CastTracks {
+  /** Changes when another subtitle or audio track is picked. */
+  key: string;
+  subtitles: string;
+  audio: string | null;
+  onSubtitles: () => void;
+  onAudio: (() => void) | null;
+  choice: () => Promise<{ audioTrack: number; subtitle: CastSubtitle }>;
+}
+
 /** Full-screen remote while something plays on a TV. */
 export function CastRemote({
   cast,
   title,
   subtitle,
   backdrop,
+  tracks,
   onStop,
   onProgress,
   onRestarted,
@@ -180,6 +192,7 @@ export function CastRemote({
   title: string;
   subtitle?: string | null;
   backdrop: string | null;
+  tracks: CastTracks;
   onStop: (position: number) => void;
   onProgress: (position: number, duration: number, ended: boolean) => void;
   onRestarted: (offset: number) => void;
@@ -276,6 +289,22 @@ export function CastRemote({
       setPos(to);
     });
 
+  // Another subtitle or audio track: the TV's stream restarts with it, a moment before where it was.
+  const sentTracks = useRef(tracks.key);
+  useEffect(() => {
+    if (tracks.key === sentTracks.current) return;
+    sentTracks.current = tracks.key;
+    const at = Math.max(0, posRef.current - 2);
+    void act(async () => {
+      setState('BUFFERING');
+      const r = await api.tracks(cast.id, { ...(await tracks.choice()), start: at });
+      if (cast.browser && r.url) await cast.browser.load(r.url, { duration: dur ? dur - r.offset : null, title, subtitle, image: backdrop, subtitles: Boolean(r.subtitles) });
+      onRestarted(r.offset);
+      setPos(at);
+    });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [tracks.key]);
+
   const shown = seeking ?? pos;
   return (
     <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} className="absolute inset-0 z-[45] grid place-items-center bg-black">
@@ -349,6 +378,17 @@ export function CastRemote({
         </div>
 
         {error && <p className="mt-4 text-sm text-bad">{error}</p>}
+
+        <div className="mt-6 flex flex-wrap justify-center gap-2">
+          <button onClick={tracks.onSubtitles} className="glass flex max-w-full items-center gap-2 rounded-full px-4 py-2 text-sm">
+            <Captions className="size-4 shrink-0" /> <span className="truncate">{tracks.subtitles}</span>
+          </button>
+          {tracks.onAudio && (
+            <button onClick={tracks.onAudio} className="glass flex max-w-full items-center gap-2 rounded-full px-4 py-2 text-sm">
+              <AudioLines className="size-4 shrink-0" /> <span className="truncate">{tracks.audio}</span>
+            </button>
+          )}
+        </div>
 
         <button onClick={() => onStop(pos)} className={cls('mt-8 inline-flex items-center gap-2 rounded-xl bg-white/10 px-5 py-2.5 font-semibold hover:bg-white/15')}>
           <Square className="size-4 fill-current" /> Stop casting

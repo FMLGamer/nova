@@ -126,8 +126,8 @@ function Sources({ d }: { d: ReadDetail }) {
           {catalogs.length
             ? "Your plugins didn't find this one."
             : isBook
-              ? 'Nothing to read it with yet: add a folder of e-books under Server → Library → Reading folders, or a book source plugin under Server → Plugins.'
-              : 'Nothing to read it with yet: add a folder of comics under Server → Library → Reading folders, or a manga source plugin (such as MangaDex) under Server → Plugins.'}
+              ? 'Nothing to read it with yet: add a folder of e-books under Settings → Library → Reading folders, or a book source plugin under Settings → Plugins.'
+              : 'Nothing to read it with yet: add a folder of comics under Settings → Library → Reading folders, or a manga source plugin (such as MangaDex) under Settings → Plugins.'}
         </p>
       )}
       {volumes && <VolumePicker item={volumes.item} files={volumes.files} onClose={() => setVolumes(null)} />}

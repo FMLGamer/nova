@@ -501,7 +501,7 @@ export async function checkUpdate(id: string): Promise<'none' | 'updated' | 'nee
       kind: 'plugin-update',
       title: `${manifest.name} ${manifest.version} needs approval`,
       body: 'The update asks for different permissions.',
-      link: '/admin/plugins',
+      link: '/settings/server/plugins',
     });
     return 'needs-approval';
   }

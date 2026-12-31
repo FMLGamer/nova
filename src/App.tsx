@@ -1,5 +1,5 @@
 import { Suspense, lazy, useEffect } from 'react';
-import { Navigate, Outlet, Route, Routes, useLocation } from 'react-router';
+import { Navigate, Outlet, Route, Routes, useLocation, useParams } from 'react-router';
 import { PageFallback, Shell } from './components/Shell';
 import { Toaster } from './components/ui';
 import { useSession } from './lib/queries';
@@ -22,7 +22,6 @@ const ReadTitle = lazy(() => import('./pages/ReadTitle'));
 const Reader = lazy(() => import('./pages/Reader'));
 const Music = lazy(() => import('./pages/Music'));
 const Settings = lazy(() => import('./pages/Settings'));
-const Admin = lazy(() => import('./pages/Admin'));
 const RoomJoin = lazy(() => import('./pages/RoomJoin'));
 const Together = lazy(() => import('./pages/Together'));
 const ShareGuest = lazy(() => import('./pages/ShareGuest'));
@@ -56,6 +55,13 @@ function Splash() {
       <div className="bg-gradient-accent size-10 animate-[spin_1.6s_linear_infinite] rounded-xl [mask:conic-gradient(#000_0_75%,transparent_0)]" />
     </div>
   );
+}
+
+/** The server's settings used to be their own page; they're a part of Settings now. */
+function OldAdmin() {
+  const { section } = useParams();
+  const sub = section === 'advanced' ? 'options' : section;
+  return <Navigate to={`/settings/server${sub ? `/${sub}` : ''}`} replace />;
 }
 
 function Bare() {
@@ -99,8 +105,8 @@ export function App() {
             <Route path="/read" element={<Read />} />
             <Route path="/read/:kind/:id" element={<ReadTitle />} />
             <Route path="/music/*" element={<Music />} />
-            <Route path="/settings/:section?" element={<Settings />} />
-            <Route path="/admin/:section?" element={<Admin />} />
+            <Route path="/settings/:section?/:sub?" element={<Settings />} />
+            <Route path="/admin/:section?" element={<OldAdmin />} />
             <Route path="/p/:plugin/:page" element={<PluginPage />} />
             <Route path="/x/:plugin/:type/:id" element={<PluginMeta />} />
             <Route path="*" element={<Navigate to="/" replace />} />

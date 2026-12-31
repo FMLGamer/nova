@@ -191,7 +191,7 @@ export function SourcePicker({
       {done && !releases.length && !files.length && (
         <div className="rounded-2xl border border-line p-6 text-center">
           <div className="font-semibold">Nothing found</div>
-          <p className="mt-1 text-sm text-muted">None of your sources had this one. Try again later, or add a source plugin in Server → Plugins.</p>
+          <p className="mt-1 text-sm text-muted">None of your sources had this one. Try again later, or add a source plugin in Settings → Plugins.</p>
         </div>
       )}
     </div>

@@ -2,6 +2,27 @@
 
 What changed in each Nova release. Each release on GitHub shows its section of this file.
 
+## [2.10.0] - 2026-12-31
+
+### New
+- **Change subtitles and audio while casting**: the cast remote has Subtitles and Audio buttons. Picking other ones
+  restarts the stream on the TV with them, from where it was.
+
+### Changed
+- **Server settings are part of Settings**: admins find them in a Server group at the end of the Settings menu
+  (Server overview, People, Library, Downloads, Live TV, Plugins, Backups and Server options), with the same search.
+  The separate Server menu entry is gone; old `/admin` links still lead to the right page.
+- **Settings are easier to find your way in**: every section shows a short line on what's in it. On a phone, Settings
+  opens as a list of the sections with that line under each; a section opens on its own page, with a way back to the
+  list.
+- **Seek bar previews only show the moment you point at**: while its picture loads, the preview is an empty box with a
+  spinner (and stays empty if there's no picture there), instead of showing the picture of another moment.
+
+### Fixed
+- The source list couldn't be opened on a phone held upright: the Sources button is now in the player's top bar on
+  phones too.
+- The player's menus opened behind the cast remote while casting, so subtitles couldn't be changed.
+
 ## [2.9.0] - 2026-12-30
 
 ### New

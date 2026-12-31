@@ -1,8 +1,34 @@
 import { motion } from 'motion/react';
-import { Fragment, useEffect, useState, type FormEvent } from 'react';
-import { NavLink, useParams } from 'react-router';
+import { Fragment, Suspense, lazy, useEffect, useState, type FormEvent } from 'react';
+import { Link, useParams } from 'react-router';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { Copy, KeyRound, LayoutGrid, Link2, Palette, Play, Plus, Sparkles, Subtitles, Trash2, UserRound, BookOpen, Info, ListChecks, SlidersHorizontal } from 'lucide-react';
+import {
+  Activity,
+  Archive,
+  BookOpen,
+  ChevronLeft,
+  ChevronRight,
+  Copy,
+  Download,
+  Info,
+  KeyRound,
+  LayoutGrid,
+  Library,
+  Link2,
+  ListChecks,
+  Palette,
+  Play,
+  Plug,
+  Plus,
+  Radio,
+  Server,
+  SlidersHorizontal,
+  Sparkles,
+  Subtitles,
+  Trash2,
+  UserRound,
+  Users,
+} from 'lucide-react';
 import { api } from '../lib/api';
 import { cls, LANGUAGES, relTime, reportIssueUrl } from '../lib/format';
 import { fuzzyMatch } from '../lib/fuzzy';
@@ -19,22 +45,45 @@ import { ProfileEditor } from './Profiles';
 import { BetaSection, CustomizeSection, ImportHistory } from './SettingsCustomize';
 import { themeColors } from '../components/reader/common';
 
-/** The menu, in categories; whatever only some people need lives under Advanced. */
-const SECTIONS = [
-  { id: '', label: 'Profile', icon: UserRound, group: 'You' },
-  { id: 'account', label: 'Account & sharing', icon: KeyRound, group: 'You' },
-  { id: 'tracking', label: 'Anime & manga tracking', icon: ListChecks, group: 'You' },
-  { id: 'playback', label: 'Playback', icon: Play, group: 'Watching & reading' },
-  { id: 'subtitles', label: 'Subtitles', icon: Subtitles, group: 'Watching & reading' },
-  { id: 'reading', label: 'Reading', icon: BookOpen, group: 'Watching & reading' },
-  { id: 'appearance', label: 'Appearance', icon: Palette, group: 'Look & feel' },
-  { id: 'customize', label: 'Pages & menus', icon: LayoutGrid, group: 'Look & feel' },
-  { id: 'assistant', label: 'Assistant', icon: Sparkles, group: 'Nova' },
-  { id: 'about', label: 'About & updates', icon: Info, group: 'Nova' },
-  { id: 'advanced', label: 'Advanced', icon: SlidersHorizontal, group: 'Advanced' },
+interface SectionDef {
+  id: string;
+  label: string;
+  icon: typeof UserRound;
+  group: string;
+  /** One line under the title (and in the list on phones): what you find there. */
+  hint: string;
+  /** Long lists (plugins, channels) only join a search when their own name matches. */
+  search?: boolean;
+}
+
+/** The menu, in categories; whatever only some people need lives under Advanced, the server's own under Server. */
+const SECTIONS: SectionDef[] = [
+  { id: 'profile', label: 'Profile', icon: UserRound, group: 'You', hint: 'Your name and picture, and watch history from elsewhere.' },
+  { id: 'account', label: 'Account & sharing', icon: KeyRound, group: 'You', hint: 'Signing in, the guest links you shared, and your data.' },
+  { id: 'tracking', label: 'Anime & manga tracking', icon: ListChecks, group: 'You', hint: 'Keep your AniList or MyAnimeList lists up to date.' },
+  { id: 'playback', label: 'Playback', icon: Play, group: 'Watching & reading', hint: 'How videos start and look, and keyboard shortcuts.' },
+  { id: 'subtitles', label: 'Subtitles', icon: Subtitles, group: 'Watching & reading', hint: 'Which subtitles Nova picks, and how they look.' },
+  { id: 'reading', label: 'Reading', icon: BookOpen, group: 'Watching & reading', hint: 'Fonts, layout and colours for books, comics and manga.' },
+  { id: 'appearance', label: 'Appearance', icon: Palette, group: 'Look & feel', hint: 'Colours, comfort and HDR.' },
+  { id: 'customize', label: 'Pages & menus', icon: LayoutGrid, group: 'Look & feel', hint: 'What each page shows, and the top bar.' },
+  { id: 'assistant', label: 'Assistant', icon: Sparkles, group: 'Nova', hint: 'The AI assistant and the models it uses.' },
+  { id: 'about', label: 'About & updates', icon: Info, group: 'Nova', hint: 'Version, updates, and reporting a problem.' },
+  { id: 'advanced', label: 'Advanced', icon: SlidersHorizontal, group: 'Advanced', hint: 'Sources & quality, compatibility, custom CSS, API tokens and beta features. Nova works fine without touching these.' },
 ];
-/** Pages that moved into Advanced, for old links. */
-const MOVED: Record<string, string> = { home: 'customize', sources: 'advanced', beta: 'advanced' };
+/** Admins only: settings for the whole server and everyone on it. */
+const SERVER_SECTIONS: SectionDef[] = [
+  { id: 'server', label: 'Server overview', icon: Activity, group: 'Server', hint: "How the server is doing, and what's waiting for you." },
+  { id: 'server/people', label: 'People', icon: Users, group: 'Server', hint: 'Invite people, and choose what each account may use.' },
+  { id: 'server/library', label: 'Library', icon: Library, group: 'Server', hint: 'Folders on the server, matching files to titles, and download quality.' },
+  { id: 'server/downloads', label: 'Downloads', icon: Download, group: 'Server', hint: 'Downloads waiting for your approval, and everything the server downloads.' },
+  { id: 'server/live', label: 'Live TV', icon: Radio, group: 'Server', hint: 'TV sources and the public channel directory.', search: false },
+  { id: 'server/plugins', label: 'Plugins', icon: Plug, group: 'Server', hint: 'Add, approve and set up plugins for sources, metadata and more.', search: false },
+  { id: 'server/backups', label: 'Backups', icon: Archive, group: 'Server', hint: "Daily copies of the server's database." },
+  { id: 'server/options', label: 'Server options', icon: Server, group: 'Server', hint: 'Server downloads, the port, AniList use, and keys for metadata services.' },
+];
+/** Pages that moved, for old links. */
+const MOVED: Record<string, string> = { home: 'customize', sources: 'advanced', beta: 'advanced', 'server/advanced': 'server/options' };
+const ServerSection = lazy(() => import('./Admin'));
 
 function MultiChips({ value, options, onChange }: { value: string[]; options: { value: string; label: string }[]; onChange: (v: string[]) => void }) {
   return (
@@ -474,7 +523,7 @@ function AppearanceSection({ p, set }: { p: Preferences; set: (x: object) => voi
             session?.settings.musicBooksEnabled
               ? 'Adds a Music tab and public-domain books & audiobooks to Read.'
               : session?.account.isAdmin
-                ? 'Turn it on for your account under Admin → People first.'
+                ? 'Turn it on for your account under Settings → People first.'
                 : 'An admin hasn’t enabled this for your account.'
           }
         >
@@ -532,7 +581,7 @@ function AssistantSection() {
   const [kind, setKind] = useState<AssistantProvider['kind']>('anthropic');
   const preset = PROVIDER_KINDS.find((k) => k.value === kind)!;
   const [form, setForm] = useState({ name: '', model: '', baseUrl: '', apiKey: '', shared: false });
-  if (!session?.settings.assistantEnabled) return <Card><p className="text-sm text-muted">The assistant isn't enabled for your account. An admin can turn it on in Server → People.</p></Card>;
+  if (!session?.settings.assistantEnabled) return <Card><p className="text-sm text-muted">The assistant isn't enabled for your account. An admin can turn it on in Settings → People.</p></Card>;
   const add = async () => {
     try {
       await api.assistant.saveProvider({ kind, name: form.name || preset.label, model: form.model || preset.model, baseUrl: form.baseUrl || preset.url || null, apiKey: form.apiKey || null, shared: form.shared });
@@ -786,7 +835,6 @@ function CustomCssGroup({ p, set }: { p: Preferences; set: (x: object) => void }
 function AdvancedSection({ p, set }: { p: Preferences; set: (x: object) => void }) {
   return (
     <>
-      <p className="mb-5 text-sm text-muted">Fine-tuning for those who like it. Nova's defaults work well without any of this.</p>
       <SourcesGroups p={p} set={set} />
       <CompatibilityGroup p={p} set={set} />
       <CustomCssGroup p={p} set={set} />
@@ -865,7 +913,7 @@ function TrackingSection({ p, set }: { p?: Preferences; set: (x: object) => void
                 </a>{' '}
                 with redirect URL <code className="rounded bg-white/8 px-1">https://anilist.co/api/v2/oauth/pin</code>, open{' '}
                 <code className="rounded bg-white/8 px-1 break-all">https://anilist.co/api/v2/oauth/authorize?client_id=YOUR_ID&amp;response_type=token</code>, approve, and paste the token
-                it shows here. (A server admin can add the client ID once under Server → Advanced → Integrations to make this one click.)
+                it shows here. (A server admin can add the client ID once under Settings → Server options → Integrations to make this one click.)
               </p>
             )}
             <div className="flex gap-2">
@@ -897,7 +945,7 @@ function TrackingSection({ p, set }: { p?: Preferences; set: (x: object) => void
             </Button>
           </Row>
         ) : (
-          <p className="py-3 text-sm text-muted">A server admin can turn on MyAnimeList under Server → Advanced → Integrations.</p>
+          <p className="py-3 text-sm text-muted">A server admin can turn on MyAnimeList under Settings → Server options → Integrations.</p>
         )}
       </Group>
       {p && (s.anilist.connected || s.mal.connected) && (
@@ -1048,16 +1096,22 @@ function AboutSection({ p, set }: { p?: Preferences; set: (x: object) => void })
 }
 
 export default function Settings() {
-  const { section = '' } = useParams();
+  const { section = '', sub } = useParams();
+  const { data: session } = useSession();
   const { data: prefs } = usePrefs();
   const save = useSavePrefs();
   const set = (x: object) => save.mutate(x);
   const [query, setQuery] = useState('');
   const q = query.trim();
-  const active = SECTIONS.find((s) => s.id === (MOVED[section] ?? section)) ?? SECTIONS[0]!;
+  const sections = session?.account.isAdmin ? [...SECTIONS, ...SERVER_SECTIONS] : SECTIONS;
+  const wanted = sub ? `${section}/${sub}` : section;
+  // /settings itself: on phones the list of sections, on wider screens the first one beside the list.
+  const index = !wanted;
+  const active = sections.find((s) => s.id === (MOVED[wanted] ?? wanted)) ?? sections[0]!;
+  const isServer = (id: string) => id.startsWith('server');
   const render = (id: string) => (
     <>
-      {id === '' && <ProfileSection />}
+      {id === 'profile' && <ProfileSection />}
       {id === 'account' && <AccountSection />}
       {id === 'about' && <AboutSection p={prefs} set={set} />}
       {id === 'tracking' && <TrackingSection p={prefs} set={set} />}
@@ -1068,55 +1122,77 @@ export default function Settings() {
       {prefs && id === 'customize' && <CustomizeSection p={prefs} set={set} />}
       {prefs && id === 'appearance' && <AppearanceSection p={prefs} set={set} />}
       {prefs && id === 'advanced' && <AdvancedSection p={prefs} set={set} />}
+      {isServer(id) && (
+        <Suspense fallback={<Spinner />}>
+          <ServerSection id={id} />
+        </Suspense>
+      )}
     </>
   );
 
   return (
     <div className="px-5 pt-24 sm:px-10 sm:pt-28">
-      <h1 className="font-display text-4xl font-bold sm:text-6xl">Settings</h1>
-      <div className="mt-8 grid grid-cols-1 gap-8 lg:grid-cols-[240px_minmax(0,1fr)]">
-        <div className="space-y-4">
+      <h1 className={cls('font-display text-4xl font-bold sm:text-6xl', !index && 'max-lg:hidden')}>Settings</h1>
+      {!index && (
+        <Link to="/settings" className="inline-flex items-center gap-1 rounded-full py-1 pr-3 text-sm text-muted hover:text-fg lg:hidden">
+          <ChevronLeft className="size-4" /> All settings
+        </Link>
+      )}
+      <div className="mt-8 grid grid-cols-1 gap-8 max-lg:mt-4 lg:grid-cols-[240px_minmax(0,1fr)]">
+        <div className={cls('space-y-4', !index && 'max-lg:hidden')}>
           <SettingsSearch value={query} onChange={setQuery} placeholder="Search settings" />
-          <nav className={cls('scrollbar-none -mx-5 flex gap-1 overflow-x-auto px-5 lg:mx-0 lg:flex-col lg:px-0', q && 'opacity-50')}>
-            {SECTIONS.map((s, i) => (
-              <Fragment key={s.id}>
-                {s.group !== SECTIONS[i - 1]?.group && <div className="hidden px-3 pt-3 pb-1 text-[11px] font-semibold tracking-wider text-faint uppercase first:pt-0 lg:block">{s.group}</div>}
-                <NavLink to={`/settings${s.id ? `/${s.id}` : ''}`} end onClick={() => setQuery('')} className="relative flex shrink-0 items-center gap-3 rounded-xl px-3 py-2.5 text-sm font-medium">
-                  {({ isActive }) => (
-                    <>
-                      {isActive && !q && <motion.span layoutId="settings-nav" className="absolute inset-0 rounded-xl bg-white/10" transition={{ type: 'spring', stiffness: 500, damping: 40 }} />}
-                      <s.icon className={cls('relative size-4', isActive && !q ? 'text-accent' : 'text-faint')} />
-                      <span className={cls('relative', isActive && !q ? 'text-fg' : 'text-muted')}>{s.label}</span>
-                    </>
-                  )}
-                </NavLink>
-              </Fragment>
-            ))}
-          </nav>
-        </div>
-        {q ? (
-          // Every page at once, each showing only what matches.
-          <div data-searching="" className="max-w-3xl space-y-8 pb-10">
-            {SECTIONS.map((s) => {
-              const all = fuzzyMatch(s.label, q);
+          <nav aria-label="Settings sections" className={cls('flex flex-col gap-0.5', q && 'max-lg:hidden lg:opacity-50')}>
+            {sections.map((s, i) => {
+              const on = !q && s.id === active.id;
               return (
-                <section key={s.id} data-section="" data-all={all ? '' : undefined}>
-                  <h2 className="mb-3 flex items-center gap-2 text-sm font-semibold text-muted">
-                    <s.icon className="size-4 text-faint" /> {s.label}
-                  </h2>
-                  <SettingsFilter.Provider value={{ q, all, context: s.label }}>{render(s.id)}</SettingsFilter.Provider>
-                </section>
+                <Fragment key={s.id}>
+                  {s.group !== sections[i - 1]?.group && <div className="px-3 pt-4 pb-1 text-[11px] font-semibold tracking-wider text-faint uppercase first:pt-0">{s.group}</div>}
+                  <Link to={`/settings/${s.id}`} onClick={() => setQuery('')} aria-current={on ? 'page' : undefined} className="relative flex items-center gap-3 rounded-xl px-3 py-2.5 text-sm font-medium max-lg:py-3 max-lg:hover:bg-white/6">
+                    {on && <motion.span layoutId="settings-nav" className="absolute inset-0 rounded-xl bg-white/10 max-lg:hidden" transition={{ type: 'spring', stiffness: 500, damping: 40 }} />}
+                    <s.icon className={cls('relative size-4 shrink-0', on ? 'lg:text-accent' : 'text-faint')} />
+                    <span className="relative min-w-0 flex-1">
+                      <span className={cls('block', on ? 'text-fg' : 'text-fg lg:text-muted')}>{s.label}</span>
+                      <span className="block truncate text-xs font-normal text-faint lg:hidden">{s.hint}</span>
+                    </span>
+                    <ChevronRight className="relative size-4 shrink-0 text-faint lg:hidden" />
+                  </Link>
+                </Fragment>
               );
             })}
-            <p data-search-empty="" className="text-sm text-muted">
-              Nothing matches “{q}”.
-            </p>
-          </div>
-        ) : (
-          <motion.div key={active.id} initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} className="max-w-3xl pb-10">
-            {render(active.id)}
-          </motion.div>
-        )}
+          </nav>
+        </div>
+        <div className={cls(index && !q && 'max-lg:hidden')}>
+          {q ? (
+            // Every page at once, each showing only what matches.
+            <div data-searching="" className="max-w-3xl space-y-8 pb-10">
+              {sections.map((s) => {
+                const all = fuzzyMatch(s.label, q);
+                if (!all && s.search === false) return null;
+                return (
+                  <section key={s.id} data-section="" data-all={all ? '' : undefined}>
+                    <h2 className="mb-3 flex items-center gap-2 text-sm font-semibold text-muted">
+                      <s.icon className="size-4 text-faint" /> {s.label}
+                    </h2>
+                    <SettingsFilter.Provider value={{ q, all, context: s.label }}>{render(s.id)}</SettingsFilter.Provider>
+                  </section>
+                );
+              })}
+              <p data-search-empty="" className="text-sm text-muted">
+                Nothing matches “{q}”.
+              </p>
+            </div>
+          ) : (
+            <motion.div key={active.id} initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} className={cls('pb-10', isServer(active.id) ? 'max-w-4xl' : 'max-w-3xl')}>
+              <header className="mb-6">
+                <h2 className="flex items-center gap-2.5 font-display text-2xl font-semibold">
+                  <active.icon className="size-5 text-accent" /> {active.label}
+                </h2>
+                <p className="mt-1 text-sm text-muted">{active.hint}</p>
+              </header>
+              {render(active.id)}
+            </motion.div>
+          )}
+        </div>
       </div>
     </div>
   );

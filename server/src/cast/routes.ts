@@ -330,20 +330,30 @@ castRouter.post(
       const offset = m.direct ? 0 : (m.firstPts ?? m.start);
       // Inside what's already been produced the TV seeks itself; elsewhere the stream restarts there.
       if (m.direct || (target >= offset && target <= m.produced - 2)) await c.seek(target - offset);
-      else {
-        const old = m;
-        // DLNA TVs get a fresh URL; a Chromecast keeps its session and just loads the new stream.
-        if (!(c instanceof Chromecast)) await c.stop().catch(() => undefined);
-        const media = await createCastMedia({ owner: s.owner, source: s.source, audioTrack: s.audioTrack, start: target, subtitle: s.subtitle, target: m.target });
-        s.media = media;
-        s.error = null;
-        await connectDevice(s, await lanBase(s.device!));
-        if (old !== media) endCastMedia(old.token);
-      }
+      else await restartCast(s, target);
     }
     res.json({ ok: true });
   }),
 );
+
+/** A new stream for this cast from `start` (a seek beyond what's ready, or other tracks), handed to the TV. */
+async function restartCast(s: CastSession, start: number): Promise<CastMedia> {
+  const old = s.media;
+  // DLNA TVs get a fresh URL; a Chromecast keeps its session and just loads the new stream.
+  if (s.controller && !(s.controller instanceof Chromecast)) await s.controller.stop().catch(() => undefined);
+  const media = await createCastMedia({ owner: s.owner, source: s.source, audioTrack: s.audioTrack, start, subtitle: s.subtitle, target: old.target });
+  s.media = media;
+  s.error = null;
+  if (s.device) await connectDevice(s, await lanBase(s.device));
+  if (old !== media) endCastMedia(old.token);
+  return media;
+}
+
+const browserStream = (req: Request, media: CastMedia) => ({
+  url: `${publicUrl(req)}/cast/${media.token}/index.m3u8`,
+  contentType: 'application/x-mpegURL',
+  subtitles: media.hasText,
+});
 
 /** Browser-driven casts: a new stream from another position (the TV is told by the browser). */
 castRouter.post(
@@ -351,9 +361,21 @@ castRouter.post(
   asyncHandler(async (req, res) => {
     const s = ownSession(req);
     const { start } = parse(z.object({ start: z.number().min(0) }), req.body);
-    const media = await createCastMedia({ owner: s.owner, source: s.source, audioTrack: s.audioTrack, start, subtitle: s.subtitle, target: 'hls' });
-    s.media = media;
-    res.json({ url: `${publicUrl(req)}/cast/${media.token}/index.m3u8`, offset: media.firstPts ?? media.start, contentType: 'application/x-mpegURL' });
+    const media = await restartCast(s, start);
+    res.json({ ...browserStream(req, media), offset: media.firstPts ?? media.start });
+  }),
+);
+
+/** Other subtitles or audio while casting: the stream restarts with them where the TV was. */
+castRouter.post(
+  '/:id/tracks',
+  asyncHandler(async (req, res) => {
+    const s = ownSession(req);
+    const b = parse(z.object({ audioTrack: z.number().int().min(0).max(64), subtitle: subtitleSchema, start: z.number().min(0) }), req.body);
+    s.audioTrack = b.audioTrack;
+    s.subtitle = b.subtitle;
+    const media = await restartCast(s, b.start);
+    res.json({ offset: media.direct ? 0 : (media.firstPts ?? media.start), duration: media.duration, ...(s.device ? {} : browserStream(req, media)) });
   }),
 );
 

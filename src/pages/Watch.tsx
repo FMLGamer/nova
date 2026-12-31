@@ -342,7 +342,7 @@ export default function Watch() {
     [itemKey, detail],
   );
 
-  // Downloading to the server is only offered when the server turned it on (Server → Advanced).
+  // Downloading to the server is only offered when the server turned it on (Settings → Server options).
   const onServerDownload = session?.settings.downloadsEnabled && session.server?.serverDownloads
     ? async (r: Release) => {
         try {

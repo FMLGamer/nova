@@ -117,11 +117,11 @@ export interface Session {
   account: Account;
   profiles: Profile[];
   settings: AccountSettings;
-  /** Server-wide switches (Server → Advanced). */
+  /** Server-wide switches (Settings → Server options). */
   server?: { serverDownloads: boolean };
 }
 
-/** What used AniList's rate limit (Server → Advanced). */
+/** What used AniList's rate limit (Settings → Server options). */
 export interface AnilistUsage {
   limit: number | null;
   remaining: number | null;

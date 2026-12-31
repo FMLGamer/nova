@@ -17,7 +17,6 @@ import {
   Search,
   Popcorn,
   Settings,
-  Shield,
   Sparkles,
   Swords,
   Tv,
@@ -237,11 +236,6 @@ function ProfileMenu() {
                 Watch together
               </MenuItem>
             )}
-            {session.account.isAdmin && (
-              <MenuItem icon={<Shield />} onClick={go('/admin')}>
-                Server
-              </MenuItem>
-            )}
             {contrib?.pages.map((p) => (
               <MenuItem key={`${p.pluginId}:${p.id}`} icon={<Sparkles />} onClick={go(`/p/${encodeURIComponent(p.pluginId)}/${encodeURIComponent(p.id)}`)}>
                 {p.title}
@@ -295,7 +289,6 @@ function ProfileMenu() {
 /** The sections as a vertical list: the top bar's tabs don't fit below `lg`. */
 function NavDrawer({ open, onClose }: { open: boolean; onClose: () => void }) {
   const nav = useNav();
-  const { data: session } = useSession();
   const location = useLocation();
   useEffect(onClose, [location.pathname, onClose]);
   useEffect(() => {
@@ -307,7 +300,6 @@ function NavDrawer({ open, onClose }: { open: boolean; onClose: () => void }) {
   const extra: NavEntry[] = [
     { to: '/library', label: 'My library', icon: Library },
     { to: '/settings', label: 'Settings', icon: Settings },
-    ...(session?.account.isAdmin ? [{ to: '/admin', label: 'Server', icon: Shield }] : []),
   ];
   const link = (n: NavEntry) => (
     <NavLink key={n.to} to={n.to} end={n.end} className="block">

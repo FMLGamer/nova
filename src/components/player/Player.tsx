@@ -49,7 +49,7 @@ import { useAssRenderer } from './ass';
 import { useLinkedRoom, useRoom } from './room';
 import { isLinkedCode, linkedSession, newLinkedCode, type LinkedSettings } from '../../lib/together';
 import { cueStyle, cuesAt, useSubtitleTrack, type SubtitleSource } from './subtitles';
-import { CastDevices, CastRemote, type ActiveCast, type CastPick } from './Cast';
+import { CastDevices, CastRemote, type ActiveCast, type CastPick, type CastTracks } from './Cast';
 import { SeekPreview } from './SeekPreview';
 import { eventKey, shortcutMap } from './shortcuts';
 import { browserCast, castApi, type CastSubtitle } from '../../lib/cast';
@@ -133,7 +133,7 @@ function Panel({ title, onClose, children }: { title: string; onClose: () => voi
       exit={{ x: 40, opacity: 0 }}
       transition={{ type: 'spring', stiffness: 900, damping: 60 }}
       onClick={(e) => e.stopPropagation()}
-      className="glass-strong wco-top absolute right-3 bottom-24 z-40 flex w-[min(400px,calc(100%-1.5rem))] flex-col overflow-hidden rounded-3xl shadow-2xl max-sm:top-auto max-sm:right-0 max-sm:bottom-0 max-sm:max-h-[70%] max-sm:w-full max-sm:rounded-b-none"
+      className="glass-strong wco-top absolute right-3 bottom-24 z-50 flex w-[min(400px,calc(100%-1.5rem))] flex-col overflow-hidden rounded-3xl shadow-2xl max-sm:top-auto max-sm:right-0 max-sm:bottom-0 max-sm:max-h-[70%] max-sm:w-full max-sm:rounded-b-none"
     >
       <div className="flex items-center justify-between px-5 pt-4 pb-2">
         <h3 className="font-display text-lg font-semibold">{title}</h3>
@@ -368,6 +368,8 @@ export function Player(p: PlayerProps) {
   const [osLoading, setOsLoading] = useState(false);
   const [chatText, setChatText] = useState('');
   const [cast, setCast] = useState<ActiveCast | null>(null);
+  /** Audio picked while casting: the TV's, until casting stops (the paused player here keeps its own). */
+  const [castAudio, setCastAudio] = useState<number | null>(null);
   const [castBusy, setCastBusy] = useState<string | null>(null);
   const subPicked = useRef(false);
   const hoverChrome = useRef(false);
@@ -858,6 +860,11 @@ export function Player(p: PlayerProps) {
     if (linked) linkedRoom.setSettings({ subs: s ? (s.lang ?? null) : 'off' });
   };
   const chooseAudio = (a: { index: number; codec: string; language: string | null }, isDefault: boolean) => {
+    // While casting only the TV changes (CastRemote restarts its stream); this player follows when casting stops.
+    if (cast) return setCastAudio(a.index);
+    applyAudio(a, isDefault);
+  };
+  const applyAudio = (a: { index: number; codec: string }, isDefault: boolean) => {
     if (isDefault && mode !== 'transcode' && BROWSER_AUDIO.has(a.codec.toLowerCase())) switchMode('direct', { track: null });
     else switchMode(mode === 'transcode' ? 'transcode' : 'remux', { track: a.index });
   };
@@ -1139,6 +1146,7 @@ export function Player(p: PlayerProps) {
     const text = s.transform ? await s.transform(await res.text()) : await res.text();
     return { kind: 'text', vtt: text, language: s.lang, label: s.label };
   };
+  const defaultAudio = (tracks?.audio.find((a) => a.default) ?? tracks?.audio[0])?.index ?? 0;
   const startCast = async (pick: CastPick) => {
     if (!playable.src) return;
     setCastBusy(pick.kind === 'browser' ? 'browser' : pick.device.id);
@@ -1149,7 +1157,7 @@ export function Player(p: PlayerProps) {
       const started = await castApi(castBase).start({
         device: pick.kind === 'browser' ? 'browser' : pick.device.id,
         source: playable.src,
-        audioTrack: audioTrack ?? (tracks?.audio.find((a) => a.default) ?? tracks?.audio[0])?.index ?? 0,
+        audioTrack: audioTrack ?? defaultAudio,
         start: Math.max(0, timeRef.current - 2),
         subtitle: await castSubtitle(),
         title: p.title,
@@ -1184,10 +1192,28 @@ export function Player(p: PlayerProps) {
   const stopCast = async (position: number) => {
     const c = cast;
     setCast(null);
+    setCastAudio(null);
     if (!c) return;
     c.browser?.stop();
     await castApi(c.base).stop(c.id).catch(() => undefined);
+    // Audio picked on the TV carries over to this player.
+    const a = castAudio != null ? tracks?.audio.find((x) => x.index === castAudio) : undefined;
+    if (a && castAudio !== (audioTrack ?? defaultAudio)) applyAudio(a, castAudio === defaultAudio);
     seekTo(position);
+  };
+  const castTracks: CastTracks = {
+    key: `${subChoice?.id ?? 'off'}|${castAudio ?? audioTrack ?? defaultAudio}`,
+    subtitles: subChoice ? subChoice.label : 'Subtitles off',
+    audio: (() => {
+      const a = tracks?.audio.find((x) => x.index === (castAudio ?? audioTrack ?? defaultAudio));
+      return a ? [langName(a.language), a.title].filter((x) => x && x !== 'Unknown').join(' · ') || 'Audio' : null;
+    })(),
+    onSubtitles: () => {
+      setPanel('subtitles');
+      if (!osResults && !osLoading) void searchOs([subLang, secondLang, 'en'].filter(Boolean).join(','));
+    },
+    onAudio: (tracks?.audio.length ?? 0) > 1 ? () => setPanel('audio') : null,
+    choice: async () => ({ audioTrack: castAudio ?? audioTrack ?? defaultAudio, subtitle: await castSubtitle() }),
   };
   const onCastProgress = useCallback(
     (position: number, d: number, ended: boolean) => {
@@ -1458,9 +1484,14 @@ export function Player(p: PlayerProps) {
                 <Users className="size-4" /> {room.members.length}
               </button>
             )}
-            {!isOffline && (
-              <button onClick={p.onSources} className="glass hidden items-center gap-2 rounded-full px-3.5 py-1.5 text-xs text-white/80 hover:text-white sm:flex">
-                <ListVideo className="size-4" /> {playable.label ?? 'Sources'}
+            {!isOffline && (!p.roomCode || linked) && (
+              <button
+                onClick={p.onSources}
+                aria-label="Sources"
+                title="Choose another source"
+                className="glass flex shrink-0 items-center gap-2 rounded-full text-xs text-white/80 hover:text-white max-sm:size-10 max-sm:justify-center sm:px-3.5 sm:py-1.5"
+              >
+                <ListVideo className="size-4" /> <span className="max-w-48 truncate max-sm:hidden">{playable.label ?? 'Sources'}</span>
               </button>
             )}
           </div>
@@ -1692,7 +1723,7 @@ export function Player(p: PlayerProps) {
               );
             })}
             {osResults && !osResults.length && !osLoading && (
-              <p className="px-3 py-1 text-xs text-faint">No online subtitles found. Install a subtitles plugin (such as OpenSubtitles v3) under Server → Plugins, or add an OpenSubtitles key.</p>
+              <p className="px-3 py-1 text-xs text-faint">No online subtitles found. Install a subtitles plugin (such as OpenSubtitles v3) under Settings → Plugins, or add an OpenSubtitles key.</p>
             )}
             {subChoice && !matchesLanguage(subLang, subChoice.lang) && !subChoice.transform && (
               <>
@@ -1744,7 +1775,8 @@ export function Player(p: PlayerProps) {
           <Panel title="Audio" onClose={() => setPanel(null)}>
             {tracks.audio.map((a, i) => {
               const def = Math.max(0, tracks.audio.findIndex((x) => x.default));
-              const active = audioTrack == null ? i === def : audioTrack === a.index;
+              const current = cast && castAudio != null ? castAudio : audioTrack;
+              const active = current == null ? i === def : current === a.index;
               return (
                 <Option
                   key={a.index}
@@ -2047,6 +2079,7 @@ export function Player(p: PlayerProps) {
             title={p.title}
             subtitle={subtitleLine || null}
             backdrop={p.detail?.backdrop ?? p.detail?.poster ?? null}
+            tracks={castTracks}
             onStop={(pos) => void stopCast(pos)}
             onProgress={onCastProgress}
             onRestarted={(offset) => setCast((c) => (c ? { ...c, offset } : c))}

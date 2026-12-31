@@ -58,6 +58,8 @@ export const castApi = (base = '') => ({
   status: (id: string) => req<CastStatus>('GET', `${base}/api/cast/${id}`),
   control: (id: string, action: 'play' | 'pause' | 'seek' | 'volume', value?: number) => req<{ ok: boolean }>('POST', `${base}/api/cast/${id}/control`, { action, value }),
   restart: (id: string, start: number) => req<{ url: string; offset: number; contentType: string }>('POST', `${base}/api/cast/${id}/restart`, { start }),
+  tracks: (id: string, body: { audioTrack: number; subtitle: CastSubtitle; start: number }) =>
+    req<{ offset: number; duration: number | null; url?: string; subtitles?: boolean }>('POST', `${base}/api/cast/${id}/tracks`, body),
   stop: (id: string) => req<void>('DELETE', `${base}/api/cast/${id}`),
 });
 

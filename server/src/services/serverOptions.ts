@@ -1,5 +1,5 @@
 /**
- * Server-wide switches an admin flips under Server → Advanced. Stored as one JSON row in server_settings.
+ * Server-wide switches an admin flips under Settings → Server options. Stored as one JSON row in server_settings.
  */
 import { db } from '../db/index.js';
 

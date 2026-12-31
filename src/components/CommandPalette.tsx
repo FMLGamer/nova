@@ -151,8 +151,8 @@ function Palette({ onClose }: { onClose: () => void }) {
     ];
     if (session?.settings.liveTvEnabled) pages.splice(4, 0, { id: 'live', group: 'Go to', label: 'Live TV', icon: <Radio className="size-4" />, run: go('/live') });
     if (session?.account.isAdmin) {
-      pages.push({ id: 'admin', group: 'Go to', label: 'Server', icon: <Shield className="size-4" />, run: go('/admin') });
-      pages.push({ id: 'plugins', group: 'Go to', label: 'Plugins', icon: <Sparkles className="size-4" />, run: go('/admin/plugins') });
+      pages.push({ id: 'admin', group: 'Go to', label: 'Server settings', icon: <Shield className="size-4" />, run: go('/settings/server') });
+      pages.push({ id: 'plugins', group: 'Go to', label: 'Plugins', icon: <Sparkles className="size-4" />, run: go('/settings/server/plugins') });
     }
     if (session?.settings.assistantEnabled) {
       pages.push({

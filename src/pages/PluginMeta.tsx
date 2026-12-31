@@ -110,7 +110,7 @@ export default function PluginMeta() {
               This title comes from a plugin catalogue and isn't matched to Nova's library, so it can't be streamed here directly.
             </p>
           )}
-          {readable && !videos.length && <p className="mt-6 text-sm text-faint">No readable chapters in your language from this source — try changing the plugin's language in Server → Plugins.</p>}
+          {readable && !videos.length && <p className="mt-6 text-sm text-faint">No readable chapters in your language from this source — try changing the plugin's language in Settings → Plugins.</p>}
           {readable && videos.length > local.length && (
             <p className="mt-4 max-w-2xl text-sm text-faint">
               {local.length ? 'Some chapters' : 'The chapters'} of this series are only published officially, so this source links to the publisher's site for them instead of hosting them.
